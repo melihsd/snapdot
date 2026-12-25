@@ -91,6 +91,7 @@ if CommandLine.arguments.count >= 3 && CommandLine.arguments[1] == "--preview" {
 
     // settings pages with sample data, rendered in an offscreen window
     _ = NSApplication.shared
+    NSApp.setActivationPolicy(.prohibited)   // no Dock icon, never takes focus
     var sample = Config()
     sample.repository = "rest:http://nas.local:8000/user/mac"; sample.restUser = "user"
     sample.paths = ["~/Documents", "~/Music", "~/Pictures", "~/projects"]
@@ -109,6 +110,9 @@ if CommandLine.arguments.count >= 3 && CommandLine.arguments[1] == "--preview" {
             }
             w.contentViewController = NSHostingController(rootView: pageView.formStyle(.grouped).frame(width: 640, height: 760))
             w.setContentSize(NSSize(width: 640, height: 760))
+            // rendered invisibly and off-screen so screenshots never show up on the display
+            w.alphaValue = 0
+            w.setFrameOrigin(NSPoint(x: -20000, y: -20000))
             w.orderFrontRegardless()
             RunLoop.main.run(until: Date().addingTimeInterval(0.6))   // let SwiftUI lay out and render
             let v = w.contentView!
