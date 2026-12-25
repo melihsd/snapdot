@@ -69,8 +69,11 @@ func readModel(_ config: Config, now: Double = Date().timeIntervalSince1970) -> 
                       Row(label: L("Transferred", "Übertragen"), value: L("\(gb(p.bytes_done ?? 0)) of \(gb(p.total_bytes ?? 0)) GB", "\(gb(p.bytes_done ?? 0)) von \(gb(p.total_bytes ?? 0)) GB")),
                       Row(label: L("Files", "Dateien"), value: L("\(num(p.files_done ?? 0)) of \(num(p.total_files ?? 0))", "\(num(p.files_done ?? 0)) von \(num(p.total_files ?? 0))"))]
             if let eta = p.seconds_remaining, eta > 0 { m.rows.append(Row(label: L("Remaining", "Restzeit"), value: "~\(duration(eta))")) }
+            // restic reports a time estimate only once it has scanned everything; until then it is still checking
+            else if pct < 0.99 { m.title = L("Checking files", "Prüfe Dateien") }
         } else {
             m.fill = nil
+            m.title = L("Checking files", "Prüfe Dateien")
             m.subtitle += L(" · counting files", " · Dateien werden gezählt")
         }
     case "failed":
