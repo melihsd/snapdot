@@ -175,6 +175,23 @@ if CommandLine.arguments.count >= 3 && CommandLine.arguments[1] == "--preview" {
         }
     }
 
+    // menu bar LED bar while a backup runs, 10x, on dark and light (the route dot only appears for remote routes)
+    if let running = samples.first?.1 {
+        let img = barImage(running, t: 0)
+        let s: CGFloat = 10, pad: CGFloat = 4
+        let size = NSSize(width: (img.size.width + 2 * pad) * s, height: (img.size.height + 2 * pad) * s)
+        let out = NSImage(size: NSSize(width: size.width * 2, height: size.height)); out.lockFocus()
+        for (i, (bg, look)) in [(NSColor.black, NSAppearance.Name.darkAqua), (NSColor.white, .aqua)].enumerated() {
+            bg.setFill(); NSRect(x: CGFloat(i) * size.width, y: 0, width: size.width, height: size.height).fill()
+            NSAppearance(named: look)!.performAsCurrentDrawingAppearance {
+                img.draw(in: NSRect(x: CGFloat(i) * size.width + pad * s, y: pad * s, width: img.size.width * s, height: img.size.height * s))
+            }
+        }
+        out.unlockFocus()
+        try? NSBitmapImageRep(data: out.tiffRepresentation!)!.representation(using: .png, properties: [:])!
+            .write(to: URL(fileURLWithPath: "\(CommandLine.arguments[2])/bar-running.png"))
+    }
+
     // settings pages with sample data, rendered in an offscreen window
     _ = NSApplication.shared
     NSApp.setActivationPolicy(.prohibited)   // no Dock icon, never takes focus

@@ -39,9 +39,7 @@ func drawBar(_ m: Model, t: Double, fg: NSColor) {
             if (m.fill ?? 0) == 0 && c == 0 { color = ledRed; alpha = 1 }
         }
         for r in 0..<barRows {
-            // while a backup runs, the top-right LED shows the route: blue = home network, orange = remote
-            if m.mode == .running, let route = m.route, c == barCols - 1, r == barRows - 1 { routeColor(route).setFill() }
-            else { color.withAlphaComponent(alpha).setFill() }
+            color.withAlphaComponent(alpha).setFill()
             NSBezierPath(ovalIn: NSRect(x: CGFloat(c) * (barDot + barGap), y: CGFloat(r) * (barDot + barGap), width: barDot, height: barDot)).fill()
         }
     }
@@ -49,7 +47,18 @@ func drawBar(_ m: Model, t: Double, fg: NSColor) {
 
 /// The handler runs at draw time, so labelColor follows the light/dark appearance.
 func barImage(_ m: Model, t: Double) -> NSImage {
-    NSImage(size: barSize, flipped: false) { _ in drawBar(m, t: t, fg: .labelColor); return true }
+    // while a backup runs over the internet or Tailscale, an orange dot right of the bar says so (mobile data,
+    // slower); at home the icon stays as it is. The dot has its own place, so no LED of the bar is covered.
+    let route = m.mode == .running ? m.route.flatMap { routeLabel($0) == "LAN" ? nil : $0 } : nil
+    let width = barSize.width + (route == nil ? 0 : 2 * barGap + barDot)
+    return NSImage(size: NSSize(width: width, height: barSize.height), flipped: false) { _ in
+        drawBar(m, t: t, fg: .labelColor)
+        if let route {
+            routeColor(route).setFill()
+            NSBezierPath(ovalIn: NSRect(x: barSize.width + 2 * barGap, y: CGFloat(barRows - 1) * (barDot + barGap), width: barDot, height: barDot)).fill()
+        }
+        return true
+    }
 }
 
 // MARK: Menu panel: full 40 x 9 dot grid, 5x7 dot-matrix text, LED progress row
