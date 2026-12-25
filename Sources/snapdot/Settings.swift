@@ -253,7 +253,6 @@ struct SettingsView: View {
 struct RepositoryPage: View {
     @ObservedObject var vm: SettingsModel
     @State private var showRenew = false
-    @State private var useOther = false
 
     var body: some View {
         Form {
@@ -288,16 +287,9 @@ struct RepositoryPage: View {
                                 .font(.footnote).foregroundStyle(.secondary)
                         }
                     }
-                    DisclosureGroup(L("Enter a different password", "Anderes Passwort eintragen"), isExpanded: $useOther) {
-                        PasswordField(label: L("Password", "Passwort"), text: $vm.repoPassword, prompt: "", onSave: { vm.savePasswords() })
-                        if vm.messageTarget == "repo" { SaveMessage(text: vm.message) }
-                        Text(L("For example after the password was renewed on another Mac. It is only saved if it opens the repository.",
-                               "Zum Beispiel, nachdem das Passwort auf einem anderen Mac erneuert wurde. Es wird nur gespeichert, wenn es das Repository öffnet."))
-                            .font(.footnote).foregroundStyle(.secondary)
-                    }
-                } header: { Text(L("Password", "Passwort")) } footer: {
-                    Text(L("Showing and renewing ask for Touch ID or your Mac password. Keep a copy in your password manager.",
-                           "Anzeigen und Erneuern fragen nach Touch ID oder deinem Mac-Passwort. Bewahre eine Kopie im Passwort-Manager auf."))
+                } header: { PasswordHeader() } footer: {
+                    Text(L("Touch ID is asked for both. Keep a copy in your password manager.",
+                           "Beides fragt nach Touch ID. Bewahre eine Kopie im Passwort-Manager auf."))
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             } else {
@@ -308,9 +300,9 @@ struct RepositoryPage: View {
                         Button(L("Copy", "Kopieren")) { copyToClipboard(vm.repoPassword) }.disabled(vm.repoPassword.isEmpty)
                     }
                     if vm.messageTarget == "repo" { SaveMessage(text: vm.message) }
-                } header: { Text(L("Password", "Passwort")) } footer: {
-                    Text(L("New repository: generate one and store it in your password manager before saving. Existing repository: enter its password.",
-                           "Neues Repository: eins erzeugen und vor dem Speichern im Passwort-Manager ablegen. Bestehendes Repository: dessen Passwort eintragen."))
+                } header: { PasswordHeader() } footer: {
+                    Text(L("New repository: generate one and keep a copy. Existing one: enter its password.",
+                           "Neues Repository: eins erzeugen und eine Kopie aufbewahren. Bestehendes: dessen Passwort eintragen."))
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }
@@ -334,18 +326,11 @@ struct RepositoryPage: View {
                               onSave: { vm.savePasswords() })
                 if vm.messageTarget == "rest" { SaveMessage(text: vm.message) }
             } header: { Text(L("Connection", "Verbindung")) } footer: {
-                Text(L("Any restic repository works. Several addresses are tried in order and the first that answers is used – e.g. the home network first, then the internet or Tailscale. They must point to the same repository.",
-                       "Jedes restic-Repository funktioniert. Mehrere Adressen werden der Reihe nach probiert, die erste, die antwortet, wird genutzt – z. B. zuerst das Heimnetz, dann Internet oder Tailscale. Alle müssen auf dasselbe Repository zeigen."))
+                Text(L("Tried in order – the first that answers is used. All must point to the same repository.",
+                       "Der Reihe nach probiert – die erste, die antwortet, wird genutzt. Alle müssen auf dasselbe Repository zeigen."))
                     .font(.footnote).foregroundStyle(.secondary)
             }
 
-            Section {
-                Label {
-                    Text(L("Forgot the password? restic cannot reset or recover it – that is what keeps your backups private. Without it the existing backups cannot be read; the only way forward is a new repository at a new location.",
-                           "Passwort vergessen? restic kann es weder zurücksetzen noch wiederherstellen – genau das hält deine Backups privat. Ohne Passwort sind die bestehenden Backups nicht lesbar; dann hilft nur ein neues Repository an einer neuen Adresse."))
-                        .font(.callout).foregroundStyle(.secondary)
-                } icon: { Image(systemName: "info.circle").foregroundStyle(.secondary) }
-            }
 
         }
         .sheet(isPresented: $showRenew) { RenewPasswordSheet(vm: vm) }
@@ -380,7 +365,8 @@ struct DriveCard: View {
                         .background(Circle().fill(Color(nsColor: .controlBackgroundColor)).padding(-1.5))
                         .offset(x: 4, y: 3)
                 }
-                .frame(width: 34, height: 30)
+                .frame(width: 34)
+                .frame(maxHeight: .infinity)   // as tall as name + status, so the icon sits centred next to both lines
                 VStack(alignment: .leading, spacing: 1) {
                     if vm.config.isSetUp {
                         // looks like a title, click to rename; empty shows the address
@@ -394,6 +380,7 @@ struct DriveCard: View {
                         .foregroundStyle(isError ? Color(nsColor: ledRed) : .secondary).lineLimit(2)
                 }
             }
+            .fixedSize(horizontal: false, vertical: true)
             Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 4) {
                 ForEach(rows, id: \.label) { r in
                     GridRow {
@@ -411,26 +398,11 @@ struct DriveCard: View {
     var isError: Bool { if case .error = vm.status { return true }; return false }
 
     var rows: [Row] {
+        // snapshots and latest backup are already in the status line above
         var r: [Row] = []
-        if case .ok(let n, let last) = vm.status {
-            r.append(Row(label: L("Snapshots", "Stände"), value: "\(n)"))
-            if let last { r.append(Row(label: L("Latest", "Neuester"), value: ago(Date().timeIntervalSince(last)))) }
-        }
         if let route = vm.route { r.append(Row(label: L("Via", "Über"), value: routeText(route), tint: routeColor(route))) }
-        r.append(Row(label: L("Backend", "Backend"), value: backend))
-        r.append(Row(label: L("Encryption", "Verschlüsselung"), value: L("AES-256 (restic)", "AES-256 (restic)")))
         if !vm.config.restUser.isEmpty { r.append(Row(label: L("Server user", "Server-Benutzer"), value: vm.config.restUser)) }
         return r
-    }
-
-    var backend: String {
-        let r = vm.config.repository
-        if r.hasPrefix("rest:") { return "REST" }
-        if r.hasPrefix("sftp:") { return "SFTP" }
-        if r.hasPrefix("s3:") { return "S3" }
-        if r.hasPrefix("b2:") { return "B2" }
-        if r.hasPrefix("rclone:") { return "rclone" }
-        return r.isEmpty ? "–" : L("Local", "Lokal")
     }
 
     var statusText: String {
@@ -486,6 +458,14 @@ struct RenewPasswordSheet: View {
                 Text(L("restic re-encrypts the repository key with a new password. Your backups stay as they are; the old password stops working.",
                        "restic verschlüsselt den Repository-Schlüssel mit einem neuen Passwort. Deine Backups bleiben, wie sie sind; das alte Passwort funktioniert danach nicht mehr."))
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                DisclosureGroup(L("Already changed on another Mac?", "Schon auf einem anderen Mac geändert?")) {
+                    PasswordField(label: L("Current password", "Aktuelles Passwort"), text: $vm.repoPassword, prompt: "",
+                                  onSave: { vm.savePasswords() })
+                    if vm.messageTarget == "repo" { SaveMessage(text: vm.message) }
+                    Text(L("Enter the password that is now in use. It is only saved if it opens the repository.",
+                           "Trag das Passwort ein, das jetzt gilt. Es wird nur gespeichert, wenn es das Repository öffnet."))
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
                 HStack {
                     TextField(L("New password", "Neues Passwort"), text: $newPassword).font(.system(.body, design: .monospaced)).textFieldStyle(.roundedBorder)
                     Button(L("Generate", "Erzeugen")) { newPassword = generatePassword() }
@@ -751,8 +731,8 @@ struct FoldersPage: View {
             Section {
                 Toggle(L("Automatically download iCloud files", "iCloud-Dateien automatisch herunterladen"), isOn: $vm.config.icloudDownload)
             } footer: {
-                Text(L("macOS can keep iCloud Drive files only in the cloud, and a backup cannot read those. When this is on, Snapdot downloads them every 15 minutes and right before each backup. They then take up space on this Mac. When it is off, such files are skipped.",
-                       "macOS kann iCloud-Drive-Dateien nur in der Cloud behalten, und die kann ein Backup nicht lesen. Ist das an, lädt Snapdot sie alle 15 Minuten und direkt vor jedem Backup herunter. Sie belegen dann Platz auf diesem Mac. Ist es aus, werden solche Dateien übersprungen."))
+                Text(L("Files that live only in iCloud are downloaded before each backup, so they can be read.",
+                       "Dateien, die nur in iCloud liegen, werden vor jedem Backup geladen, damit sie lesbar sind."))
                     .font(.footnote).foregroundStyle(.secondary)
             }
             Section {
@@ -830,8 +810,8 @@ struct SchedulePage: View {
                 LabeledContent(L("Next backup", "Nächstes Backup"),
                                value: nextBackupText(last: mtime(stateDir + "/last-backup"), minHours: h, running: vm.backupRunning))
             } header: { Text(L("Backups", "Backups")) } footer: {
-                Text(L("Snapdot checks every 30 minutes. A backup only starts when the server is reachable – away from home it simply waits and catches up later.",
-                       "Snapdot prüft alle 30 Minuten. Ein Backup startet nur, wenn der Server erreichbar ist – unterwegs wartet es einfach und holt es später nach."))
+                Text(L("Checked every 30 minutes; starts only when the server is reachable.",
+                       "Wird alle 30 Minuten geprüft; startet nur, wenn der Server erreichbar ist."))
                     .font(.footnote).foregroundStyle(.secondary)
             }
             Section {
@@ -992,6 +972,18 @@ struct SaveMessage: View {
         } else if !text.isEmpty {
             Label(text, systemImage: "exclamationmark.triangle.fill").font(.callout).foregroundStyle(.orange)
                 .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+/// "Password" section header with an info icon that explains what happens if it is forgotten.
+struct PasswordHeader: View {
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(L("Password", "Passwort"))
+            Image(systemName: "info.circle").foregroundStyle(.secondary)
+                .help(L("Forgot it? restic cannot reset or recover it – that keeps your backups private. Without it the existing backups cannot be read.",
+                        "Vergessen? restic kann es weder zurücksetzen noch wiederherstellen – das hält deine Backups privat. Ohne Passwort sind die bestehenden Backups nicht lesbar."))
         }
     }
 }
