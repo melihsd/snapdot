@@ -133,6 +133,9 @@ if CommandLine.arguments.count >= 2 && CommandLine.arguments[1] == "--selftest" 
     var none = Config(); none.repository = "rest:http://127.0.0.1:9/x/"; none.alternates = ["rest:http://127.0.0.2:9/x/"]
     if case .error(let e) = checkRepo(none) { check(e.contains("127.0.0.1") && e.contains("127.0.0.2"), "route: when no address answers, the status names all of them") } else { check(false, "route: when no address answers, the status names all of them") }
 
+    // LED scanner
+    check((0..<10).map { scanPosition(Double($0), 6) } == [0, 1, 2, 3, 4, 5, 4, 3, 2, 1], "led: the scanner reaches both ends, one column per step")
+
     // explicit cleanup: exit() does not run defer blocks
     for k in [repoKey, restKey, pendingKey] { Keychain.delete(k) }
     try? FileManager.default.removeItem(at: dir)
@@ -176,8 +179,10 @@ if CommandLine.arguments.count >= 3 && CommandLine.arguments[1] == "--preview" {
     }
 
     // menu bar LED bar while a backup runs, 10x, on dark and light (the route dot only appears for remote routes)
-    if let running = samples.first?.1 {
-        let img = barImage(running, t: 0)
+    if var running = samples.first?.1 {
+        // hardest case: remote route while the scanner sits in the last column
+        running.route = "rest:https://backup.example.com/user/mac/"; running.fill = nil
+        let img = barImage(running, t: 5.0 / 3)
         let s: CGFloat = 10, pad: CGFloat = 4
         let size = NSSize(width: (img.size.width + 2 * pad) * s, height: (img.size.height + 2 * pad) * s)
         let out = NSImage(size: NSSize(width: size.width * 2, height: size.height)); out.lockFocus()

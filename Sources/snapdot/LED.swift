@@ -27,7 +27,7 @@ func drawBar(_ m: Model, t: Double, fg: NSColor) {
                     alpha = 0.3 + 0.7 * (0.5 + 0.5 * sin(t * 2 * .pi * 0.5))
                 }
             } else {
-                let pos = Int(abs((t * 3).truncatingRemainder(dividingBy: Double(2 * (barCols - 1))) - Double(barCols - 1)))
+                let pos = scanPosition(t * 3, barCols)
                 if c == pos { color = ledRed; alpha = 1 }
             }
         case .failed:
@@ -39,7 +39,10 @@ func drawBar(_ m: Model, t: Double, fg: NSColor) {
             if (m.fill ?? 0) == 0 && c == 0 { color = ledRed; alpha = 1 }
         }
         for r in 0..<barRows {
-            color.withAlphaComponent(alpha).setFill()
+            // backing up over the internet or Tailscale: the top-right LED stays orange (mobile data, slower);
+            // the red scanner still passes through that column in the rows below
+            if c == barCols - 1, r == barRows - 1, let route = remoteRoute(m) { routeColor(route).setFill() }
+            else { color.withAlphaComponent(alpha).setFill() }
             NSBezierPath(ovalIn: NSRect(x: CGFloat(c) * (barDot + barGap), y: CGFloat(r) * (barDot + barGap), width: barDot, height: barDot)).fill()
         }
     }
@@ -47,18 +50,19 @@ func drawBar(_ m: Model, t: Double, fg: NSColor) {
 
 /// The handler runs at draw time, so labelColor follows the light/dark appearance.
 func barImage(_ m: Model, t: Double) -> NSImage {
-    // while a backup runs over the internet or Tailscale, an orange dot right of the bar says so (mobile data,
-    // slower); at home the icon stays as it is. The dot has its own place, so no LED of the bar is covered.
-    let route = m.mode == .running ? m.route.flatMap { routeLabel($0) == "LAN" ? nil : $0 } : nil
-    let width = barSize.width + (route == nil ? 0 : 2 * barGap + barDot)
-    return NSImage(size: NSSize(width: width, height: barSize.height), flipped: false) { _ in
-        drawBar(m, t: t, fg: .labelColor)
-        if let route {
-            routeColor(route).setFill()
-            NSBezierPath(ovalIn: NSRect(x: barSize.width + 2 * barGap, y: CGFloat(barRows - 1) * (barDot + barGap), width: barDot, height: barDot)).fill()
-        }
-        return true
-    }
+    NSImage(size: barSize, flipped: false) { _ in drawBar(m, t: t, fg: .labelColor); return true }
+}
+
+/// The route of a running backup when it is not the home network, else nil.
+func remoteRoute(_ m: Model) -> String? {
+    guard m.mode == .running, let r = m.route, routeLabel(r) != "LAN" else { return nil }
+    return r
+}
+
+/// Scanner LED that moves 0, 1, … n-1, n-2, … 1, 0 – one column per step, reaching both ends.
+func scanPosition(_ step: Double, _ n: Int) -> Int {
+    let i = Int(step) % (2 * (n - 1))
+    return i < n ? i : 2 * (n - 1) - i
 }
 
 // MARK: Menu panel: full 40 x 9 dot grid, 5x7 dot-matrix text, LED progress row
@@ -113,7 +117,7 @@ func drawPanel(_ m: Model, t: Double, fg: NSColor, origin: NSPoint) {
                         alpha = abs(Double(c) - sweep) < 2 ? 1 : 0.6
                     } else if c == Int(lit) { color = ledRed; alpha = 0.3 + 0.7 * (0.5 + 0.5 * sin(t * 2 * .pi * 0.5)) }
                 case .running:
-                    let pos = Int(abs((t * 9).truncatingRemainder(dividingBy: Double(2 * (pCols - 1))) - Double(pCols - 1)))
+                    let pos = scanPosition(t * 9, pCols)
                     if abs(c - pos) < 2 { color = ledRed; alpha = 1 }
                 case .failed:
                     color = ledRed; alpha = blinkOff ? 0.15 : 0.9
