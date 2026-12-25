@@ -123,6 +123,11 @@ private let unreachable = RepoStatus.error(L("Repository not reachable (no answe
 func checkRepo(_ c: Config) -> RepoStatus {
     guard let bin = resticBin else { return .error(L("restic not found (brew install restic)", "restic nicht gefunden (brew install restic)")) }
     guard c.isSetUp else { return .error(L("No repository set", "Kein Repository eingetragen")) }
+    // with several addresses, say plainly that none answers instead of showing the first one's error
+    let candidates = [c.repository] + c.alternates
+    if candidates.count > 1, !candidates.contains(where: { reachable($0) }) {
+        return .error(L("No address answers right now – tried ", "Gerade antwortet keine Adresse – probiert: ") + candidates.map(routeText).joined(separator: ", "))
+    }
     let r = runSync(bin, ["snapshots", "--json", "--no-lock"], env: resticEnv(c), timeout: 60)
     if r.status == 15 { return unreachable }
     if r.status == 0 {
@@ -324,4 +329,11 @@ func routeText(_ repo: String) -> String {
     let u = URL(string: raw)
     let where_ = u?.host.map { $0 + (u?.port.map { ":\($0)" } ?? "") } ?? raw
     return "\(routeLabel(repo)) · \(where_)"
+}
+
+/// Repository path of a rest: address, normalised ("rest:https://host/macbook" → "/macbook/"), nil for other backends.
+func repoPath(_ repo: String) -> String? {
+    guard repo.hasPrefix("rest:"), let u = URL(string: String(repo.dropFirst(5))), u.host != nil else { return nil }
+    let p = u.path.isEmpty ? "/" : u.path
+    return p.hasSuffix("/") ? p : p + "/"
 }

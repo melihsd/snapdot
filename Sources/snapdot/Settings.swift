@@ -11,7 +11,14 @@ final class SettingsModel: ObservableObject {
     @Published var hasRestPassword = Keychain.has(restKey)
     @Published var hasRepoPassword = Keychain.has(repoKey)
     @Published var status: RepoStatus = .unknown
-    @Published var message = ""
+    // success messages disappear after a few seconds, errors stay
+    @Published var message = "" {
+        didSet {
+            guard message == L("Saved", "Gespeichert") || message == L("Password renewed", "Passwort erneuert") else { return }
+            let shown = message
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { if self.message == shown { self.message = "" } }
+        }
+    }
     @Published var revealed: String?
     @Published var changing = false
     @Published var changeError: String?
@@ -312,7 +319,7 @@ struct RepositoryPage: View {
                         get: { vm.config.alternates.indices.contains(i) ? vm.config.alternates[i] : "" },
                         set: { if vm.config.alternates.indices.contains(i) { vm.config.alternates[i] = $0 } }),
                                prompt: "rest:https://backup.example.com/user/mac",
-                               onRemove: { vm.config.alternates.remove(at: i) })
+                               onRemove: { vm.config.alternates.remove(at: i) }, primary: vm.config.repository)
                 }
                 Button(L("Add another address …", "Weitere Adresse hinzufügen …")) { vm.config.alternates.append("") }
                 TextField(L("Server user", "Server-Benutzer"), text: $vm.config.restUser, prompt: Text(L("optional", "optional")))
@@ -334,9 +341,23 @@ struct RepositoryPage: View {
 
             Section {
                 HStack {
-                    if !vm.message.isEmpty { Text(vm.message).font(.callout).foregroundStyle(.secondary).lineLimit(3) }
+                    if vm.message == L("Saved", "Gespeichert") || vm.message == L("Password renewed", "Passwort erneuert") {
+                        Label(vm.message, systemImage: "checkmark.circle.fill").font(.callout).foregroundStyle(.green)
+                    } else if !vm.message.isEmpty {
+                        Text(vm.message).font(.callout).foregroundStyle(.secondary).lineLimit(3)
+                    } else {
+                        Text(L("Addresses and settings save themselves. Passwords are saved with this button.",
+                               "Adressen und Einstellungen speichern sich selbst. Passwörter speichert dieser Knopf."))
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
                     Spacer()
-                    Button(L("Save", "Speichern")) { vm.savePasswords() }.keyboardShortcut(.defaultAction)
+                    Button(L("Save", "Speichern")) {
+                        NSApp.keyWindow?.makeFirstResponder(nil)   // leave the field, so it is clear the input was taken
+                        vm.savePasswords()
+                    }
+                    .keyboardShortcut(.defaultAction)
+                    // only blue (and clickable) when a password was typed; everything else saves on its own
+                    .disabled(vm.restPassword.isEmpty && vm.repoPassword.isEmpty)
                 }
             }
         }
@@ -869,6 +890,7 @@ struct AddressRow: View {
     @Binding var repo: String
     let prompt: String
     let onRemove: (() -> Void)?
+    var primary: String? = nil   // set for further addresses: they must reach the same repository path
 
     var body: some View {
         let trimmed = repo.trimmingCharacters(in: .whitespaces)
@@ -884,6 +906,11 @@ struct AddressRow: View {
                 if let onRemove {
                     Button(action: onRemove) { Image(systemName: "minus.circle") }.buttonStyle(.borderless).help(L("Remove", "Entfernen"))
                 }
+            }
+            if let primary, let mine = repoPath(trimmed), let main = repoPath(primary), mine != main {
+                Label(L("Path differs from the first address (\(main)) – all addresses must point to the same repository.",
+                        "Pfad weicht von der ersten Adresse ab (\(main)) – alle Adressen müssen auf dasselbe Repository zeigen."),
+                      systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(.orange)
             }
             if insecure {
                 Label(L("Over the internet, use https – with http the server password travels unencrypted.",

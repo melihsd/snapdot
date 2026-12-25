@@ -129,6 +129,9 @@ if CommandLine.arguments.count >= 2 && CommandLine.arguments[1] == "--selftest" 
     check(routeLabel("rest:https://backup.example.com/x/") == L("Internet", "Internet"), "route: public names are Internet")
     var multi = Config(); multi.repository = "rest:http://127.0.0.1:9/x/"; multi.alternates = [dir.path]
     check(activeRepository(multi) == dir.path, "route: an unreachable first address falls through to the next")
+    check(repoPath("rest:https://h.example/macbook") == "/macbook/" && repoPath("rest:https://h.example") == "/", "route: repository paths are compared normalised")
+    var none = Config(); none.repository = "rest:http://127.0.0.1:9/x/"; none.alternates = ["rest:http://127.0.0.2:9/x/"]
+    if case .error(let e) = checkRepo(none) { check(e.contains("127.0.0.1") && e.contains("127.0.0.2"), "route: when no address answers, the status names all of them") } else { check(false, "route: when no address answers, the status names all of them") }
 
     // explicit cleanup: exit() does not run defer blocks
     for k in [repoKey, restKey, pendingKey] { Keychain.delete(k) }
@@ -192,8 +195,8 @@ if CommandLine.arguments.count >= 3 && CommandLine.arguments[1] == "--preview" {
             // the restore page needs a reachable repository, so it is rendered with the real settings (local check only)
             case .restore: AnyView(RestorePage(config: Config.load()))
             }
-            w.contentViewController = NSHostingController(rootView: pageView.formStyle(.grouped).frame(width: 640, height: 760))
-            w.setContentSize(NSSize(width: 640, height: 760))
+            w.contentViewController = NSHostingController(rootView: pageView.formStyle(.grouped).frame(width: 640, height: 1150))
+            w.setContentSize(NSSize(width: 640, height: 1150))
             // rendered invisibly and off-screen so screenshots never show up on the display
             w.alphaValue = 0
             w.setFrameOrigin(NSPoint(x: -20000, y: -20000))
