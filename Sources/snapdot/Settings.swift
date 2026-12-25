@@ -869,6 +869,15 @@ struct SchedulePage: View {
         (160, L("Once a week", "Einmal pro Woche")),
     ]
 
+    /// How long the history reaches back, as restic forget's keep-daily / keep-weekly / keep-monthly.
+    static let retention: [(title: String, keep: (Int, Int, Int))] = [
+        (L("1 week", "1 Woche"), (7, 0, 0)),
+        (L("1 month", "1 Monat"), (7, 4, 0)),
+        (L("3 months", "3 Monate"), (7, 4, 3)),
+        (L("1 year", "1 Jahr"), (7, 4, 12)),
+        (L("2 years", "2 Jahre"), (7, 4, 24)),
+    ]
+
     var body: some View {
         let h = vm.config.minHours
         Form {
@@ -894,18 +903,21 @@ struct SchedulePage: View {
                     .font(.footnote).foregroundStyle(.secondary)
             }
             Section {
-                Stepper(value: $vm.config.keepDaily, in: 1...90) {
-                    LabeledContent(L("Every day, for", "Jeden Tag, für"), value: L("\(vm.config.keepDaily) days", "\(vm.config.keepDaily) Tage"))
-                }
-                Stepper(value: $vm.config.keepWeekly, in: 0...104) {
-                    LabeledContent(L("Every week, for", "Jede Woche, für"), value: L("\(vm.config.keepWeekly) weeks", "\(vm.config.keepWeekly) Wochen"))
-                }
-                Stepper(value: $vm.config.keepMonthly, in: 0...120) {
-                    LabeledContent(L("Every month, for", "Jeden Monat, für"), value: L("\(vm.config.keepMonthly) months", "\(vm.config.keepMonthly) Monate"))
+                Picker(L("Keep backups for", "Backups aufbewahren"), selection: Binding(
+                    get: { Self.retention.firstIndex { $0.keep == (vm.config.keepDaily, vm.config.keepWeekly, vm.config.keepMonthly) } ?? -1 },
+                    set: { i in
+                        guard Self.retention.indices.contains(i) else { return }
+                        (vm.config.keepDaily, vm.config.keepWeekly, vm.config.keepMonthly) = Self.retention[i].keep
+                    })) {
+                    ForEach(Self.retention.indices, id: \.self) { Text(Self.retention[$0].title).tag($0) }
+                    // settings edited by hand that match no choice stay as they are
+                    if !Self.retention.contains(where: { $0.keep == (vm.config.keepDaily, vm.config.keepWeekly, vm.config.keepMonthly) }) {
+                        Text(L("Custom", "Eigene")).tag(-1)
+                    }
                 }
             } header: { Text(L("History", "Verlauf")) } footer: {
-                Text(L("One snapshot per period is kept; older ones are removed once a week. More history needs more space on the server.",
-                       "Pro Zeitraum bleibt ein Stand erhalten; ältere werden einmal pro Woche entfernt. Mehr Verlauf braucht mehr Platz auf dem Server."))
+                Text(L("Recent backups are kept in full, older ones are thinned out: one per day for the last week, then one per week, then one per month. More history needs more space on the server.",
+                       "Neue Backups bleiben vollständig, ältere werden ausgedünnt: eines pro Tag für die letzte Woche, danach eines pro Woche, danach eines pro Monat. Mehr Verlauf braucht mehr Platz auf dem Server."))
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }
