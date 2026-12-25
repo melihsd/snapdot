@@ -1,0 +1,9 @@
+.DS_Store
+.Spotlight-V100
+.fseventsd
+.Trashes
+node_modules
+.venv
+.next
+*.asd
+$HOME/Library/Caches

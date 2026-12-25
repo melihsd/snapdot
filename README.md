@@ -1,0 +1,69 @@
+# restic-glyph
+
+Hands-off [restic](https://restic.net) backups for macOS, with an LED dot-matrix status in the menu bar.
+
+<p>
+  <img src="docs/menu-running-dark.png" width="300" alt="Menu while a backup runs">
+  <img src="docs/menu-ok-light.png" width="300" alt="Menu when everything is backed up">
+</p>
+
+- **Runs by itself.** A launchd job checks every 2 hours and backs up at most once per *n* hours, only when your server is reachable and the battery is above 20 %. Interrupted runs simply continue next time (restic deduplicates).
+- **Status at a glance.** A tiny 6 × 3 LED bar in the menu bar: it fills while a backup runs (a light sweeps across, the head LED pulses red), sits full after a backup and drains over three days, and blinks red when something failed.
+- **A proper menu.** Full LED panel with dot-matrix readout (`42%`, `7H`, `2D`, `ERR`), progress, transferred size, files, time remaining, target.
+- **Settings window.** Repository and login (passwords go to the macOS Keychain), connection test, *create repository*, folders to back up, exclude patterns, schedule and retention.
+- **Reminders.** A notification when a backup fails, and once a day when there was no backup for three days.
+- **Light on resources.** Native AppKit, ~10 MB RAM, 0 % CPU when idle, < 1 % while animating.
+- English and German UI, chosen from your system language.
+
+<p>
+  <img src="docs/menu-overdue-light.png" width="300" alt="Backup overdue">
+  <img src="docs/menu-failed-dark.png" width="300" alt="Backup failed">
+</p>
+
+## Requirements
+
+- macOS 14 or newer
+- `restic` (`brew install restic`)
+- Xcode Command Line Tools for building (`xcode-select --install`)
+- A restic repository. Any backend restic supports works; for a [rest-server](https://github.com/restic/rest-server) the job first checks that the server answers, so a LAN-only server simply gets skipped while you are away.
+
+## Install
+
+```sh
+git clone https://github.com/melihsd/restic-glyph.git
+cd restic-glyph
+./scripts/install.sh
+```
+
+The LED bar appears in the menu bar and the settings open on first start:
+
+1. **Account:** enter the repository (e.g. `rest:http://nas.local:8000/user/mac`), the server user and password if your rest-server uses `htpasswd`, and the repository password (or press *Generate* and store it in your password manager). *Test connection*, then *Create repository* if it does not exist yet.
+2. **Folders:** add the folders to back up and adjust the exclude patterns.
+3. **Full Disk Access:** background jobs may not read Desktop, Documents, Downloads or iCloud Drive. Add `/opt/homebrew/bin/restic` under *System Settings → Privacy & Security → Full Disk Access*. If the menu reports "some files could not be read", this is usually the reason. Re-add it after `brew upgrade restic` if that happens again.
+
+*Back up now* in the menu starts a run right away.
+
+## How it works
+
+| What | Where |
+|---|---|
+| Menu bar app | `~/.local/bin/restic-glyph` (launch agent `io.github.melihsd.restic-glyph.menubar`) |
+| Backup runner | `~/.local/bin/restic-glyph-backup` (launch agent `io.github.melihsd.restic-glyph.backup`, every 2 h) |
+| Settings | `~/.config/restic-glyph/config.env`, `paths`, `excludes` – plain files, editable by hand |
+| Passwords | Keychain items `restic-glyph-repo` and `restic-glyph-rest` |
+| State | `~/.local/state/restic-glyph/` (`status`, `progress`, `last-backup`) |
+| Log | `~/Library/Logs/restic-glyph.log` (*Open log* in the menu) |
+
+Each run calls `restic backup --exclude-caches` with your folders and excludes, keeps the Mac awake with `caffeinate`, and once a week runs `restic forget --prune` with your retention settings (default 7 daily, 4 weekly, 12 monthly).
+
+## Uninstall
+
+```sh
+./scripts/uninstall.sh
+```
+
+Settings, Keychain items and the repository are kept; the script prints how to remove the passwords.
+
+## License
+
+MIT
