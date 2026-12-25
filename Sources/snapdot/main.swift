@@ -56,15 +56,34 @@ if CommandLine.arguments.count >= 2 && CommandLine.arguments[1] == "--selftest" 
 
     // search and restore
     _ = Keychain.set(repoKey, new)   // the refusal checks above left a wrong one in place
-    let src = dir.appendingPathComponent("src"); try? FileManager.default.createDirectory(at: src, withIntermediateDirectories: true)
-    let original = src.appendingPathComponent("Hello-Snapdot.txt"); try? "snapdot selftest".write(to: original, atomically: true, encoding: .utf8)
+    // src/Hello-Snapdot.txt, src/Docs/a.txt, src/Docs/Sub/b.txt
+    let src = dir.appendingPathComponent("src"), docs = src.appendingPathComponent("Docs")
+    try? FileManager.default.createDirectory(at: docs.appendingPathComponent("Sub"), withIntermediateDirectories: true)
+    try? "snapdot selftest".write(to: src.appendingPathComponent("Hello-Snapdot.txt"), atomically: true, encoding: .utf8)
+    try? "a".write(to: docs.appendingPathComponent("a.txt"), atomically: true, encoding: .utf8)
+    try? "b".write(to: docs.appendingPathComponent("Sub/b.txt"), atomically: true, encoding: .utf8)
     _ = runSync(resticBin!, ["backup", src.path], env: resticEnv(c), timeout: 60)
-    let found = (try? findFiles(c, "hello-snapdot").get()) ?? []
-    check(found.count == 1 && found.first?.name == "Hello-Snapdot.txt", "search finds the file (case-insensitive)")
-    check(((try? findFiles(c, "does-not-exist").get()) ?? [FoundFile(path: "", size: 0, modified: nil, snapshot: "")]).isEmpty, "search for a missing name finds nothing")
-    if let f = found.first, case .success(let url) = restoreFile(c, f, into: dir.appendingPathComponent("restored").path) {
-        check((try? String(contentsOf: url, encoding: .utf8)) == "snapdot selftest", "restore brings back the same content")
-    } else { check(false, "restore brings back the same content") }
+    let snap = (try? listSnapshots(c).get())?.first
+    check(snap?.paths == [src.path], "restore: the snapshot lists the backed-up folder")
+    let level = (try? listFolder(c, snapshot: snap?.id ?? "latest", src.path).get()) ?? []
+    check(level.map(\.name) == ["Docs", "Hello-Snapdot.txt"] && level.first?.isDir == true, "restore: a folder lists one level, folders first")
+    let found = (try? findFiles(c, snapshot: "latest", "hello-snapdot").get()) ?? []
+    check(found.count == 1 && found.first?.name == "Hello-Snapdot.txt", "restore: search finds the file (case-insensitive)")
+    check(((try? findFiles(c, snapshot: "latest", "does-not-exist").get()) ?? [found.first].compactMap { $0 }).isEmpty, "restore: search for a missing name finds nothing")
+    let out = dir.appendingPathComponent("out")
+    try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+    let picked = [src.appendingPathComponent("Hello-Snapdot.txt").path, docs.appendingPathComponent("Sub").path]
+    if case .success(let dest) = restoreItems(c, snapshot: "latest", paths: picked, to: out) {
+        check(dest == out && (try? String(contentsOf: out.appendingPathComponent("Hello-Snapdot.txt"), encoding: .utf8)) == "snapdot selftest"
+              && FileManager.default.fileExists(atPath: out.appendingPathComponent("Sub/b.txt").path),
+              "restore: items from different folders land directly in the target")
+    } else { check(false, "restore: items from different folders land directly in the target") }
+    try? "mine".write(to: out.appendingPathComponent("Hello-Snapdot.txt"), atomically: true, encoding: .utf8)
+    if case .success(let dest) = restoreItems(c, snapshot: "latest", paths: [picked[0]], to: out) {
+        check(dest != out && (try? String(contentsOf: out.appendingPathComponent("Hello-Snapdot.txt"), encoding: .utf8)) == "mine"
+              && FileManager.default.fileExists(atPath: dest.appendingPathComponent("Hello-Snapdot.txt").path),
+              "restore: an existing file is never overwritten, the restore goes into a new folder")
+    } else { check(false, "restore: an existing file is never overwritten, the restore goes into a new folder") }
 
     // log parser
     let sample = """
@@ -162,7 +181,8 @@ if CommandLine.arguments.count >= 3 && CommandLine.arguments[1] == "--preview" {
             case .folders: AnyView(FoldersPage(vm: vm))
             case .schedule: AnyView(SchedulePage(vm: vm))
             case .log: AnyView(LogPage())
-            case .search: AnyView(SearchPage(vm: vm))
+            // the restore page needs a reachable repository, so it is rendered with the real settings (local check only)
+            case .restore: AnyView(RestorePage(config: Config.load()))
             }
             w.contentViewController = NSHostingController(rootView: pageView.formStyle(.grouped).frame(width: 640, height: 760))
             w.setContentSize(NSSize(width: 640, height: 760))
@@ -170,7 +190,7 @@ if CommandLine.arguments.count >= 3 && CommandLine.arguments[1] == "--preview" {
             w.alphaValue = 0
             w.setFrameOrigin(NSPoint(x: -20000, y: -20000))
             w.orderFrontRegardless()
-            RunLoop.main.run(until: Date().addingTimeInterval(0.6))   // let SwiftUI lay out and render
+            RunLoop.main.run(until: Date().addingTimeInterval(page == .restore ? 5 : 0.6))   // let SwiftUI lay out and render (restore waits for restic)
             let v = w.contentView!
             let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds)!
             v.cacheDisplay(in: v.bounds, to: rep)

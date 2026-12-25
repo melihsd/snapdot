@@ -157,51 +157,90 @@ func initRepo(_ c: Config) -> RepoStatus {
     return r.status == 0 ? checkRepo(c) : .error(r.err.split(separator: "\n").last.map(String.init) ?? "exit \(r.status)")
 }
 
-// MARK: Search and restore
+// MARK: Browse and restore
 
-struct FoundFile: Identifiable, Hashable {
-    var path: String, size: Int64, modified: Date?, snapshot: String
-    var id: String { snapshot + ":" + path }
+struct ResticError: Error { var message: String; init(_ m: String) { message = m } }
+
+struct SnapshotInfo: Identifiable, Hashable {
+    var id: String, time: Date?, paths: [String]
+    var shortID: String { String(id.prefix(8)) }
+}
+
+private struct SnapshotJSON: Decodable { var id: String; var time: String; var paths: [String]? }
+
+/// All snapshots, newest first.
+func listSnapshots(_ c: Config) -> Result<[SnapshotInfo], ResticError> {
+    guard let bin = resticBin else { return .failure(ResticError(L("restic not found", "restic nicht gefunden"))) }
+    let r = runSync(bin, ["snapshots", "--json", "--no-lock"], env: resticEnv(c), timeout: 60)
+    guard r.status == 0 else { return .failure(ResticError(lastLine(r.err, "restic snapshots: exit \(r.status)"))) }
+    let snaps = ((try? JSONDecoder().decode([SnapshotJSON].self, from: Data(r.out.utf8))) ?? [])
+        .map { SnapshotInfo(id: $0.id, time: parseResticTime($0.time), paths: $0.paths ?? []) }
+    return .success(snaps.sorted { ($0.time ?? .distantPast) > ($1.time ?? .distantPast) })
+}
+
+/// A file or folder inside a snapshot.
+struct BackupItem: Identifiable, Hashable {
+    var path: String, isDir: Bool, size: Int64, modified: Date?
+    var id: String { path }
     var name: String { (path as NSString).lastPathComponent }
     var folder: String { (path as NSString).deletingLastPathComponent }
 }
 
-private struct FindResult: Decodable {
-    struct Match: Decodable { var path: String; var type: String?; var size: Int64?; var mtime: String? }
-    var matches: [Match]?
-    var snapshot: String?
+private struct NodeJSON: Decodable { var name: String?; var type: String?; var path: String?; var size: Int64?; var mtime: String? }
+
+private func item(_ n: NodeJSON) -> BackupItem? {
+    guard let p = n.path, let t = n.type, t == "dir" || t == "file" else { return nil }
+    return BackupItem(path: p, isDir: t == "dir", size: n.size ?? 0, modified: n.mtime.flatMap(parseResticTime))
 }
 
-/// Files in the latest snapshot whose name contains `query` (case-insensitive).
-func findFiles(_ c: Config, _ query: String) -> Result<[FoundFile], ResticError> {
+/// The direct contents of one folder in a snapshot (restic ls lists a single level for a given folder),
+/// folders first, then by name.
+func listFolder(_ c: Config, snapshot: String, _ dir: String) -> Result<[BackupItem], ResticError> {
     guard let bin = resticBin else { return .failure(ResticError(L("restic not found", "restic nicht gefunden"))) }
-    let r = runSync(bin, ["find", "--json", "--ignore-case", "--snapshot", "latest", "--no-lock", "*\(query)*"], env: resticEnv(c), timeout: 180)
-    guard r.status == 0 else {
-        if r.err.contains("no snapshot") || r.err.contains("no matching ID") {
-            return .failure(ResticError(L("There is no finished backup to search yet.", "Es gibt noch kein fertiges Backup zum Durchsuchen.")))
-        }
-        return .failure(ResticError(lastLine(r.err, "restic find: exit \(r.status)")))
+    let r = runSync(bin, ["ls", "--json", "--no-lock", snapshot, dir], env: resticEnv(c), timeout: 120)
+    guard r.status == 0 else { return .failure(ResticError(lastLine(r.err, "restic ls: exit \(r.status)"))) }
+    let items = r.out.split(separator: "\n").compactMap { line -> BackupItem? in
+        guard let n = try? JSONDecoder().decode(NodeJSON.self, from: Data(line.utf8)), let it = item(n), it.folder == dir else { return nil }
+        return it
     }
+    return .success(items.sorted { $0.isDir != $1.isDir ? $0.isDir : $0.name.localizedStandardCompare($1.name) == .orderedAscending })
+}
+
+private struct FindResult: Decodable { var matches: [NodeJSON]? }
+
+/// Files and folders in a snapshot whose name contains `query` (case-insensitive).
+func findFiles(_ c: Config, snapshot: String, _ query: String) -> Result<[BackupItem], ResticError> {
+    guard let bin = resticBin else { return .failure(ResticError(L("restic not found", "restic nicht gefunden"))) }
+    let r = runSync(bin, ["find", "--json", "--ignore-case", "--snapshot", snapshot, "--no-lock", "*\(query)*"], env: resticEnv(c), timeout: 180)
+    guard r.status == 0 else { return .failure(ResticError(lastLine(r.err, "restic find: exit \(r.status)"))) }
     let results = (try? JSONDecoder().decode([FindResult].self, from: Data(r.out.utf8))) ?? []
-    var files: [FoundFile] = []
-    for res in results {
-        for m in res.matches ?? [] where m.type == nil || m.type == "file" {
-            files.append(FoundFile(path: m.path, size: m.size ?? 0, modified: m.mtime.flatMap(parseResticTime), snapshot: res.snapshot ?? "latest"))
-        }
-    }
-    return .success(files)
+    return .success(results.flatMap { ($0.matches ?? []).compactMap(item) })
 }
 
-struct ResticError: Error { var message: String; init(_ m: String) { message = m } }
+/// restic include patterns are globs: escape names that contain glob characters.
+private func globEscape(_ s: String) -> String {
+    s.replacingOccurrences(of: #"([\\\[\]*?])"#, with: #"\\$1"#, options: .regularExpression)
+}
 
-/// Restores one file into ~/Downloads/Restored (Snapdot)/<timestamp>/ and returns the restored file.
-func restoreFile(_ c: Config, _ f: FoundFile, into base: String = home + "/Downloads/Restored (Snapdot)") -> Result<URL, ResticError> {
+/// Restores the given files and folders directly into `target` (not under their full original path).
+/// Existing files are never overwritten: if a name already exists there, everything goes into a new
+/// subfolder "Restored <time>". Returns the folder that now holds the restored items.
+func restoreItems(_ c: Config, snapshot: String, paths: [String], to target: URL) -> Result<URL, ResticError> {
     guard let bin = resticBin else { return .failure(ResticError(L("restic not found", "restic nicht gefunden"))) }
-    let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
-    let target = URL(fileURLWithPath: base + "/" + stamp)
-    let r = runSync(bin, ["restore", f.snapshot, "--target", target.path, "--include", f.path], env: resticEnv(c), timeout: 3600)
-    guard r.status == 0 else { return .failure(ResticError(lastLine(r.err, "restic restore: exit \(r.status)"))) }
-    return .success(target.appendingPathComponent(f.path))
+    var dest = target
+    let names = paths.map { ($0 as NSString).lastPathComponent }
+    if names.contains(where: { FileManager.default.fileExists(atPath: target.appendingPathComponent($0).path) }) {
+        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd HH-mm"
+        dest = target.appendingPathComponent(L("Restored ", "Wiederhergestellt ") + f.string(from: Date()))
+    }
+    // one restore per parent folder, with that folder as the restore root ("snapshot:folder")
+    for (parent, group) in Dictionary(grouping: paths, by: { ($0 as NSString).deletingLastPathComponent }) {
+        var args = ["restore", "\(snapshot):\(parent)", "--target", dest.path]
+        for p in group { args += ["--include", "/" + globEscape((p as NSString).lastPathComponent)] }
+        let r = runSync(bin, args, env: resticEnv(c), timeout: 6 * 3600)
+        guard r.status == 0 else { return .failure(ResticError(lastLine(r.err, "restic restore: exit \(r.status)"))) }
+    }
+    return .success(dest)
 }
 
 // MARK: iCloud Drive

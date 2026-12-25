@@ -17,11 +17,6 @@ final class SettingsModel: ObservableObject {
     @Published var changeError: String?
     var previewModel: Model?   // set only for screenshots
     @Published var page: Page? = .repository
-    @Published var query = ""
-    @Published var results: [FoundFile] = []
-    @Published var searching = false
-    @Published var searchError: String?
-    @Published var restoring: String?
 
     init() {}
     /// Sample data for screenshots; nothing is written to disk or the Keychain.
@@ -107,35 +102,6 @@ final class SettingsModel: ObservableObject {
         }
     }
 
-    func search() {
-        let q = query.trimmingCharacters(in: .whitespaces)
-        guard !q.isEmpty else { return }
-        searching = true; searchError = nil; results = []
-        let c = config
-        DispatchQueue.global().async {
-            let r = findFiles(c, q)
-            DispatchQueue.main.async {
-                self.searching = false
-                switch r { case .success(let f): self.results = f; case .failure(let e): self.searchError = e.message }
-            }
-        }
-    }
-
-    func restore(_ f: FoundFile) {
-        restoring = f.id; searchError = nil
-        let c = config
-        DispatchQueue.global().async {
-            let r = restoreFile(c, f)
-            DispatchQueue.main.async {
-                self.restoring = nil
-                switch r {
-                case .success(let url): NSWorkspace.shared.activateFileViewerSelecting([url])
-                case .failure(let e): self.searchError = e.message
-                }
-            }
-        }
-    }
-
     func addFolders() {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.allowsMultipleSelection = true
@@ -156,7 +122,7 @@ func copyToClipboard(_ s: String) {
 // MARK: Window layout: sidebar + page
 
 enum Page: String, CaseIterable, Identifiable {
-    case repository, folders, schedule, log, search
+    case repository, folders, schedule, log, restore
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -164,7 +130,7 @@ enum Page: String, CaseIterable, Identifiable {
         case .folders: return L("Folders", "Ordner")
         case .schedule: return L("Schedule", "Zeitplan")
         case .log: return L("Log", "Protokoll")
-        case .search: return L("Search", "Suche")
+        case .restore: return L("Restore", "Wiederherstellen")
         }
     }
     var subtitle: String {
@@ -174,7 +140,7 @@ enum Page: String, CaseIterable, Identifiable {
         case .folders: return L("What gets backed up and what is skipped.", "Was gesichert wird und was nicht.")
         case .schedule: return L("How often backups run and how long they are kept.", "Wie oft gesichert wird und wie lange Stände bleiben.")
         case .log: return L("What happened during backups.", "Was bei den Backups passiert ist.")
-        case .search: return L("Files in your latest backup.", "Dateien in deinem letzten Backup.")
+        case .restore: return L("Browse your backups and bring files back.", "Backups durchsuchen und Dateien zurückholen.")
         }
     }
     var icon: String {
@@ -183,7 +149,7 @@ enum Page: String, CaseIterable, Identifiable {
         case .folders: return "folder"
         case .schedule: return "clock"
         case .log: return "list.bullet.rectangle"
-        case .search: return "magnifyingglass"
+        case .restore: return "clock.arrow.circlepath"
         }
     }
 }
@@ -211,13 +177,9 @@ struct SettingsView: View {
                 }
                 Section(L("Backup", "Backup")) {
                     Label(Page.folders.title, systemImage: Page.folders.icon).tag(Page.folders)
+                    Label(Page.restore.title, systemImage: Page.restore.icon).tag(Page.restore)
                     Label(Page.schedule.title, systemImage: Page.schedule.icon).tag(Page.schedule)
                     Label(Page.log.title, systemImage: Page.log.icon).tag(Page.log)
-                }
-                if !vm.query.isEmpty || !vm.results.isEmpty {
-                    Section(L("Search", "Suche")) {
-                        Label(L("Results", "Ergebnisse"), systemImage: "magnifyingglass").tag(Page.search)
-                    }
                 }
             }
             .listStyle(.sidebar)
@@ -238,13 +200,11 @@ struct SettingsView: View {
                 case .folders: FoldersPage(vm: vm)
                 case .schedule: SchedulePage(vm: vm)
                 case .log: LogPage()
-                case .search: SearchPage(vm: vm)
+                case .restore: RestorePage(config: vm.config)
                 }
             }
             .formStyle(.grouped)
             .navigationTitle(p.title)
-            .searchable(text: $vm.query, placement: .toolbar, prompt: L("Search backup", "Backup durchsuchen"))
-            .onSubmit(of: .search) { vm.page = .search; vm.search() }
             .toolbar {
                 // like Finder: brings a collapsed sidebar back (it can also be dragged closed)
                 ToolbarItem(placement: .navigation) {
@@ -524,64 +484,6 @@ struct RenewPasswordSheet: View {
         }
         .padding(22).frame(width: 500)
         .interactiveDismissDisabled(vm.changing)
-    }
-}
-
-// MARK: Search
-
-struct SearchPage: View {
-    @ObservedObject var vm: SettingsModel
-    @State private var selection: FoundFile.ID?
-
-    var body: some View {
-        VStack(spacing: 0) {
-            if vm.searching {
-                // full-size frame below keeps the layout when there are no results
-
-                Spacer(); ProgressView(L("Searching the latest backup …", "Durchsuche das letzte Backup …")); Spacer()
-            } else if let err = vm.searchError, vm.results.isEmpty {
-                ContentUnavailableView(L("No results", "Keine Ergebnisse"), systemImage: "magnifyingglass", description: Text(err))
-            } else if vm.results.isEmpty {
-                ContentUnavailableView(vm.query.isEmpty ? L("Search your backup", "Backup durchsuchen") : L("No files found", "Keine Dateien gefunden"),
-                                       systemImage: "magnifyingglass",
-                                       description: Text(L("Type a file name in the search field and press Return.", "Dateinamen ins Suchfeld tippen und Return drücken.")))
-            } else {
-                Table(vm.results, selection: $selection) {
-                    TableColumn(L("Name", "Name")) { f in
-                        HStack(spacing: 6) {
-                            Image(nsImage: NSWorkspace.shared.icon(for: .init(filenameExtension: (f.name as NSString).pathExtension) ?? .data))
-                                .resizable().frame(width: 16, height: 16)
-                            Text(f.name).lineLimit(1)
-                        }
-                    }
-                    TableColumn(L("Folder", "Ordner")) { f in Text(f.folder).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head) }
-                    TableColumn(L("Size", "Größe")) { f in Text(ByteCountFormatter.string(fromByteCount: f.size, countStyle: .file)).monospacedDigit() }
-                        .width(80)
-                    TableColumn(L("Modified", "Geändert")) { f in Text(f.modified.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? "–") }
-                        .width(140)
-                    TableColumn("") { f in
-                        if vm.restoring == f.id { ProgressView().controlSize(.small) }
-                        else { Button(L("Restore", "Wiederherstellen")) { vm.restore(f) }.disabled(vm.restoring != nil) }
-                    }
-                    .width(120)
-                }
-                .contextMenu(forSelectionType: FoundFile.ID.self) { ids in
-                    if let id = ids.first, let f = vm.results.first(where: { $0.id == id }) {
-                        Button(L("Restore to Downloads", "In Downloads wiederherstellen")) { vm.restore(f) }
-                        Button(L("Copy path", "Pfad kopieren")) { copyToClipboard(f.path) }
-                    }
-                } primaryAction: { ids in
-                    if let id = ids.first, let f = vm.results.first(where: { $0.id == id }) { vm.restore(f) }
-                }
-                HStack {
-                    Text(L("\(vm.results.count) files · restored files go to Downloads › Restored (Snapdot)", "\(vm.results.count) Dateien · Wiederhergestelltes landet in Downloads › Restored (Snapdot)"))
-                    Spacer()
-                    if let err = vm.searchError { Text(err).foregroundStyle(Color(nsColor: ledRed)).lineLimit(1) }
-                }
-                .font(.system(size: 11)).foregroundStyle(.secondary).padding(.horizontal, 12).padding(.vertical, 6)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 }
 
