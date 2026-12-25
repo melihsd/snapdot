@@ -724,6 +724,23 @@ struct EntryRow: View {
 
 struct FoldersPage: View {
     @ObservedObject var vm: SettingsModel
+
+    /// One exclude set as a switch; hovering shows its exact patterns.
+    func setToggle(_ set: ExcludeSet) -> some View {
+        Toggle(isOn: Binding(
+            get: { vm.config.excludeSetIDs.contains(set.id) },
+            set: { on in
+                vm.config.excludeSetIDs.removeAll { $0 == set.id }
+                if on { vm.config.excludeSetIDs.append(set.id) }
+            })) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(set.title)
+                Text(set.detail).font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+        .help(set.patterns.joined(separator: "\n"))
+    }
+
     var body: some View {
         Form {
             Section(L("Folders to back up", "Zu sichernde Ordner")) {
@@ -748,23 +765,24 @@ struct FoldersPage: View {
                     .font(.footnote).foregroundStyle(.secondary)
             }
             Section {
-                ForEach(excludeSets) { set in
-                    Toggle(isOn: Binding(
-                        get: { vm.config.excludeSetIDs.contains(set.id) },
-                        set: { on in
-                            vm.config.excludeSetIDs.removeAll { $0 == set.id }
-                            if on { vm.config.excludeSetIDs.append(set.id) }
-                        })) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(set.title)
-                            Text(set.detail).font(.footnote).foregroundStyle(.secondary)
-                        }
+                Toggle(isOn: $vm.config.autoExclude) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(L("What apps mark as not needed", "Was Apps als unnötig markieren"))
+                        Text(L("Caches and downloads that apps flag for Time Machine – detected once a day", "Caches und Downloads, die Apps für Time Machine kennzeichnen – einmal am Tag erkannt"))
+                            .font(.footnote).foregroundStyle(.secondary)
                     }
-                    .help(set.patterns.joined(separator: "\n"))   // hover shows the exact patterns
                 }
+                ForEach(excludeSets.filter { $0.group != .media }) { setToggle($0) }
             } header: { Text(L("Skip automatically", "Automatisch überspringen")) } footer: {
                 Text(L("Things that can be recreated and only take up space. Folders with a CACHEDIR.TAG (e.g. Rust's target) are always skipped.",
                        "Dinge, die sich neu erzeugen lassen und nur Platz kosten. Ordner mit CACHEDIR.TAG (z. B. target bei Rust) werden immer übersprungen."))
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            Section {
+                ForEach(excludeSets.filter { $0.group == .media }) { setToggle($0) }
+            } header: { Text(L("Media apps", "Medien-Apps")) } footer: {
+                Text(L("Caches the apps rebuild on their own. Hover a switch to see what is skipped.",
+                       "Caches, die die Apps selbst neu erzeugen. Mit der Maus über einem Schalter siehst du, was übersprungen wird."))
                     .font(.footnote).foregroundStyle(.secondary)
             }
             Section {

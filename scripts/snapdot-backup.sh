@@ -68,7 +68,8 @@ for p in "${paths[@]}"; do
   if [[ ${ICLOUD_DOWNLOAD:-1} == 1 ]]; then
     log "icloud downloading $p"
     # official download request through the app binary; brctl as a fallback
-    "${0:A:h}/snapdot" --download-icloud >/dev/null 2>&1 || brctl download "$p" >/dev/null 2>&1
+    app_bin=${0:A:h}/snapdot; [[ -x $app_bin ]] || app_bin=${0:A:h}/../MacOS/snapdot   # inside Snapdot.app
+    "$app_bin" --download-icloud >/dev/null 2>&1 || brctl download "$p" >/dev/null 2>&1
     for i in {1..30}; do [[ -z $(find "$p" -type f -flags +dataless -print -quit 2>/dev/null) ]] && break; sleep 10; done
   fi
   # restic exclude patterns: escape glob characters in file names
@@ -79,6 +80,15 @@ icloud_skip=$(wc -l < $STATE/icloud-excludes | tr -d " ")
 excl=(); [[ -f $CONF/excludes ]] && excl=(--exclude-file $CONF/excludes)
 [[ -f $CONF/excludes-builtin ]] && excl+=(--exclude-file $CONF/excludes-builtin)   # switches in Settings → Folders
 (( icloud_skip )) && excl+=(--exclude-file $STATE/icloud-excludes)
+# Folders that apps mark as not needed for backups (the marker Time Machine uses), looked up at most once a day
+if [[ ${AUTO_EXCLUDE:-1} == 1 ]]; then
+  if (( $(age_h $STATE/auto-excludes) >= 24 )); then
+    find "${paths[@]}" -xattrname com.apple.metadata:com_apple_backup_excludeItem -prune 2>/dev/null \
+      | sed -e 's/[][*?\\]/\\&/g' > $STATE/auto-excludes.tmp && mv $STATE/auto-excludes.tmp $STATE/auto-excludes
+    log "auto-exclude $(wc -l < $STATE/auto-excludes | tr -d " ") folders marked as not needed"
+  fi
+  [[ -s $STATE/auto-excludes ]] && excl+=(--exclude-file $STATE/auto-excludes)
+fi
 rm -f $STATE/progress
 # caffeinate keeps the Mac awake while restic runs; JSON status lines go to $STATE/progress,
 # everything else (stdout and stderr) to the log with a timestamp

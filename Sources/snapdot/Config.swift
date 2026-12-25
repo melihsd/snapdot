@@ -5,7 +5,7 @@ let confDir = home + "/.config/snapdot"
 let stateDir = home + "/.local/state/snapdot"
 let logPath = home + "/Library/Logs/snapdot.log"
 let backupLabel = "io.github.melihsd.snapdot.backup"
-let appVersion = "0.7.1"
+let appVersion = "0.8.0"
 let projectURL = URL(string: "https://github.com/melihsd/snapdot")!
 // Keychain services. The prefix is only changed by the self-test, so it never touches the real entries.
 var keyPrefix = "snapdot"
@@ -25,6 +25,7 @@ struct Config: Equatable {
     var alternates: [String] = []   // other addresses of the same repository, tried in order after `repository`
     var minHours = 20, keepDaily = 7, keepWeekly = 4, keepMonthly = 12
     var icloudDownload = true   // download iCloud files that exist only in the cloud before backing them up
+    var autoExclude = true      // skip what apps mark as not needed for backups (the marker Time Machine uses)
     var onBattery = true        // also back up on battery (above 20 %)
     var paths: [String] = []
     var excludes = ""
@@ -45,6 +46,7 @@ struct Config: Equatable {
         c.keepWeekly = Int(env["KEEP_WEEKLY"] ?? "") ?? c.keepWeekly
         c.keepMonthly = Int(env["KEEP_MONTHLY"] ?? "") ?? c.keepMonthly
         c.icloudDownload = env["ICLOUD_DOWNLOAD"].map { $0 != "0" } ?? c.icloudDownload
+        c.autoExclude = env["AUTO_EXCLUDE"].map { $0 != "0" } ?? c.autoExclude
         c.onBattery = env["ALLOW_BATTERY"].map { $0 != "0" } ?? c.onBattery
         c.paths = read(confDir + "/paths").split(separator: "\n")
             .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
@@ -52,6 +54,7 @@ struct Config: Equatable {
         c.mirrors = read(confDir + "/mirrors").split(separator: "\n").compactMap(Mirror.init(line:))
         if let ids = env["EXCLUDE_SETS"] {
             c.excludeSetIDs = ids.split(separator: ",").map(String.init)
+            if let i = c.excludeSetIDs.firstIndex(of: "audio") { c.excludeSetIDs.replaceSubrange(i...i, with: mediaSetIDs) }   // the old single media switch
         } else if !c.excludes.isEmpty {
             (c.excludeSetIDs, c.excludes) = migrateExcludes(c.excludes)   // settings from before the switches existed
         }
@@ -71,6 +74,7 @@ struct Config: Equatable {
         KEEP_WEEKLY=\(keepWeekly)
         KEEP_MONTHLY=\(keepMonthly)
         ICLOUD_DOWNLOAD=\(icloudDownload ? 1 : 0)
+        AUTO_EXCLUDE=\(autoExclude ? 1 : 0)
         ALLOW_BATTERY=\(onBattery ? 1 : 0)
         EXCLUDE_SETS=\(excludeSetIDs.joined(separator: ","))
 
@@ -120,23 +124,38 @@ func parseEnv(_ text: String) -> [String: String] {
 // MARK: Built-in exclude sets
 
 struct ExcludeSet: Identifiable {
-    let id: String, title: String, detail: String, patterns: [String]
+    enum Group { case system, developer, media }
+    let id: String, group: Group, title: String, detail: String, patterns: [String]
 }
 
+/// Media apps whose caches used to be one "audio" switch; old settings with "audio" turn all of them on.
+let mediaSetIDs = ["ableton", "protools", "resolve", "premiere", "finalcut", "lightroom", "reaper", "cubase", "audition"]
+
 let excludeSets: [ExcludeSet] = [
-    ExcludeSet(id: "mac", title: L("macOS system files", "macOS-Systemdateien"),
+    ExcludeSet(id: "mac", group: .system, title: L("macOS", "macOS"),
                detail: L("Caches, Trash, .DS_Store, Spotlight index, Photos thumbnails", "Caches, Papierkorb, .DS_Store, Spotlight-Index, Fotos-Vorschaubilder"),
                patterns: [".DS_Store", "._*", ".Spotlight-V100", ".fseventsd", ".Trashes", ".TemporaryItems", ".DocumentRevisions-V100",
                           "$HOME/.Trash", "$HOME/Library/Caches",
                           "*.photoslibrary/resources/derivatives", "*.photoslibrary/resources/caches"]),
-    ExcludeSet(id: "dev", title: L("Developer files", "Entwickler-Dateien"),
+    // "?RECYCLE.BIN": restic expands $NAME in patterns, so the $ of $RECYCLE.BIN is matched with ?
+    ExcludeSet(id: "windows", group: .system, title: L("Windows", "Windows"),
+               detail: L("Thumbs.db, desktop.ini, recycle bins – e.g. on external drives or shared folders", "Thumbs.db, desktop.ini, Papierkörbe – z. B. auf externen Platten oder Freigaben"),
+               patterns: ["Thumbs.db", "ehthumbs.db", "desktop.ini", "?RECYCLE.BIN", "RECYCLER", "System Volume Information"]),
+    ExcludeSet(id: "dev", group: .developer, title: L("Developer files", "Entwickler-Dateien"),
                detail: L("node_modules, virtual environments, build caches, Xcode DerivedData", "node_modules, virtuelle Umgebungen, Build-Caches, Xcode DerivedData"),
                patterns: ["node_modules", ".venv", "venv", "__pycache__", ".next", ".nuxt", ".svelte-kit", ".turbo", ".parcel-cache",
                           ".gradle", ".build", ".pnpm-store", "$HOME/.npm", "$HOME/.cache",
                           "$HOME/Library/Developer/Xcode/DerivedData", "$HOME/Library/Developer/CoreSimulator"]),
-    ExcludeSet(id: "audio", title: L("Audio analysis files", "Audio-Analysedateien"),
-               detail: L("Ableton .asd files – Live recreates them automatically", "Ableton-.asd-Dateien – Live erzeugt sie automatisch neu"),
-               patterns: ["*.asd"]),
+    ExcludeSet(id: "ableton", group: .media, title: "Ableton Live", detail: L("Analysis files (.asd)", "Analysedateien (.asd)"), patterns: ["*.asd"]),
+    ExcludeSet(id: "protools", group: .media, title: "Pro Tools", detail: L("Waveform cache (WaveCache.wfm)", "Wellenform-Cache (WaveCache.wfm)"), patterns: ["*.wfm"]),
+    ExcludeSet(id: "resolve", group: .media, title: "DaVinci Resolve", detail: L("Render cache and optimized media", "Render-Cache und optimierte Medien"), patterns: ["CacheClip", "OptimizedMedia"]),
+    ExcludeSet(id: "premiere", group: .media, title: "Premiere Pro & After Effects", detail: L("Media cache and peak files", "Medien-Cache und Peak-Dateien"),
+               patterns: ["Media Cache Files", "Media Cache", "Peak Files", "*.pek", "*.cfa", "*.ims"]),
+    ExcludeSet(id: "finalcut", group: .media, title: "Final Cut Pro", detail: L("Render files", "Render-Dateien"), patterns: ["Render Files"]),
+    ExcludeSet(id: "lightroom", group: .media, title: "Lightroom Classic", detail: L("Previews and smart previews", "Vorschauen und Smart-Vorschauen"), patterns: ["*Previews.lrdata"]),
+    ExcludeSet(id: "reaper", group: .media, title: "Reaper", detail: L("Peak files (.reapeaks)", "Peak-Dateien (.reapeaks)"), patterns: ["*.reapeaks"]),
+    ExcludeSet(id: "cubase", group: .media, title: "Cubase & Nuendo", detail: L("Waveform images (.csh)", "Wellenform-Bilder (.csh)"), patterns: ["*.csh"]),
+    ExcludeSet(id: "audition", group: .media, title: "Audition", detail: L("Peak files (.pkf)", "Peak-Dateien (.pkf)"), patterns: ["*.pkf"]),
 ]
 
 /// Turns on every set that shares a pattern with the old free-text excludes and drops those lines from it.

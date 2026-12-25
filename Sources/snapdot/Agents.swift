@@ -36,13 +36,14 @@ private func plist(_ job: String, _ args: [String], _ extra: String) -> String {
 /// the menu bar app is restarted to pick up a new binary.
 func installAgents() -> Int32 {
     let dir = installDir()
-    guard FileManager.default.isExecutableFile(atPath: dir + "/snapdot-backup") else {
-        print("snapdot-backup not found next to snapdot in \(dir)"); return 1
-    }
+    // inside Snapdot.app the runner lives in Contents/Resources, otherwise next to the binary
+    let runner = [dir + "/../Resources/snapdot-backup", dir + "/snapdot-backup"]
+        .map { ($0 as NSString).standardizingPath }.first { FileManager.default.isExecutableFile(atPath: $0) }
+    guard let runner else { print("snapdot-backup not found next to snapdot in \(dir)"); return 1 }
     try? FileManager.default.createDirectory(atPath: agentsDir, withIntermediateDirectories: true)
     try? FileManager.default.createDirectory(atPath: confDir, withIntermediateDirectories: true)
     let jobs = [
-        ("backup", plist("backup", ["/bin/zsh", dir + "/snapdot-backup"], """
+        ("backup", plist("backup", ["/bin/zsh", runner], """
           <key>StartInterval</key><integer>1800</integer>
           <key>RunAtLoad</key><true/>
           <key>LowPriorityIO</key><true/>

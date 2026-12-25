@@ -156,6 +156,8 @@ func parseLog(_ text: String) -> [LogRun] {
             case "skipped": add(entry(.info, L("Mirror \(name): not reachable, skipped", "Spiegel \(name): nicht erreichbar, übersprungen"), raw: trimmed))
             default: add(entry(.error, L("Mirror \(name): copy failed", "Spiegel \(name): Kopie fehlgeschlagen"), f.count > 2 ? describe(f[2]) : "", raw: trimmed))
             }
+        case "auto-exclude":
+            flushPlain(); add(entry(.info, L("Skipping \(rest.split(separator: " ").first ?? "0") folders that apps mark as not needed", "Überspringe \(rest.split(separator: " ").first ?? "0") Ordner, die Apps als unnötig markieren"), raw: trimmed))
         case "prune":
             flushPlain(); add(entry(.info, L("Cleaning up old snapshots", "Alte Stände werden aufgeräumt"), raw: trimmed))
         default:

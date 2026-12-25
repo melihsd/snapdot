@@ -119,7 +119,7 @@ if CommandLine.arguments.count >= 2 && CommandLine.arguments[1] == "--selftest" 
 
     // exclude sets
     let migrated = migrateExcludes(".DS_Store\nnode_modules\n*.asd\n$HOME/Pictures/Photos Library.photoslibrary/resources/derivatives\n")
-    check(migrated.ids == ["mac", "dev", "audio"], "excludes: old patterns switch on the matching sets")
+    check(migrated.ids == ["mac", "dev", "ableton"], "excludes: old patterns switch on the matching sets")
     check(migrated.custom == "$HOME/Pictures/Photos Library.photoslibrary/resources/derivatives\n", "excludes: lines covered by a set leave the own patterns")
     check(migrateExcludes("# just a note\n").ids.isEmpty, "excludes: unrelated text switches nothing on")
 
