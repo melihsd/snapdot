@@ -6,6 +6,12 @@ import SwiftUI
 // snapdot --selftest         checks the password change on a throwaway local repository
 
 // snapdot --check: runs the same repository check as the settings window and prints the result
+// snapdot --download-icloud: request downloads of cloud-only files in the backed-up iCloud folders (used by the backup runner)
+if CommandLine.arguments.count >= 2 && CommandLine.arguments[1] == "--download-icloud" {
+    print(requestICloudDownloads(icloudPaths(Config.load())))
+    exit(0)
+}
+
 if CommandLine.arguments.count >= 2 && CommandLine.arguments[1] == "--check" {
     print(checkRepo(Config.load()))
     exit(0)

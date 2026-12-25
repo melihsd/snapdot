@@ -35,6 +35,17 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !config.isSetUp { settings.show() }
     }
 
+    var lastICloud = 0.0, icloudBusy = false
+
+    /// Keeps cloud-only files in the backed-up iCloud folders downloaded (every 15 min) when enabled.
+    func keepICloudDownloaded(_ now: Double) {
+        guard config.icloudDownload, !icloudBusy, now - lastICloud > 900 else { return }
+        let paths = icloudPaths(config)
+        guard !paths.isEmpty else { return }
+        lastICloud = now; icloudBusy = true
+        DispatchQueue.global(qos: .utility).async { requestICloudDownloads(paths); DispatchQueue.main.async { self.icloudBusy = false } }
+    }
+
     func tick() {
         let now = Date().timeIntervalSince1970
         if now - lastRead > 2 {
@@ -43,6 +54,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let m = readModel(config, now: now)
             if m != model { model = m; header.model = m; drawnStatic = false }
             remindIfStale(now)
+            keepICloudDownloaded(now)
         }
         guard model.mode != .idle || !drawnStatic else { return }
         let t = Date().timeIntervalSince(start)

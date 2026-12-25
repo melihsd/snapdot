@@ -536,6 +536,8 @@ struct SearchPage: View {
     var body: some View {
         VStack(spacing: 0) {
             if vm.searching {
+                // full-size frame below keeps the layout when there are no results
+
                 Spacer(); ProgressView(L("Searching the latest backup …", "Durchsuche das letzte Backup …")); Spacer()
             } else if let err = vm.searchError, vm.results.isEmpty {
                 ContentUnavailableView(L("No results", "Keine Ergebnisse"), systemImage: "magnifyingglass", description: Text(err))
@@ -579,6 +581,7 @@ struct SearchPage: View {
                 .font(.system(size: 11)).foregroundStyle(.secondary).padding(.horizontal, 12).padding(.vertical, 6)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 }
 
@@ -650,6 +653,7 @@ struct LogPage: View {
                                        systemImage: "list.bullet.rectangle",
                                        description: Text(runs.isEmpty ? L("Entries appear after the first backup run.", "Einträge erscheinen nach dem ersten Backup.")
                                                                       : L("Try another filter or search term.", "Anderen Filter oder Suchbegriff probieren.")))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 List {
                     ForEach(shown) { s in
@@ -659,6 +663,7 @@ struct LogPage: View {
                 .listStyle(.inset)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)   // keeps the layout when nothing matches
         // reparse only when the file changed; cheap enough to poll while the page is open
         .task { while !Task.isCancelled { reload(); try? await Task.sleep(for: .seconds(3)) } }
     }
@@ -810,6 +815,13 @@ struct FoldersPage: View {
                     }
                 }
                 Button(L("Add folders …", "Ordner hinzufügen …")) { vm.addFolders() }
+            }
+            Section {
+                Toggle(L("Automatically download iCloud files", "iCloud-Dateien automatisch herunterladen"), isOn: $vm.config.icloudDownload)
+            } footer: {
+                Text(L("macOS can keep iCloud Drive files only in the cloud, and a backup cannot read those. When this is on, Snapdot downloads them every 15 minutes and right before each backup. They then take up space on this Mac. When it is off, such files are skipped.",
+                       "macOS kann iCloud-Drive-Dateien nur in der Cloud behalten, und die kann ein Backup nicht lesen. Ist das an, lädt Snapdot sie alle 15 Minuten und direkt vor jedem Backup herunter. Sie belegen dann Platz auf diesem Mac. Ist es aus, werden solche Dateien übersprungen."))
+                    .font(.footnote).foregroundStyle(.secondary)
             }
             Section {
                 TextEditor(text: $vm.config.excludes)

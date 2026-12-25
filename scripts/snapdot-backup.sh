@@ -17,7 +17,7 @@ status() { print "$1|$(date +%s)|$$|$2" > $STATE/status; log "$1 $2"; }
 notify() { osascript -e "display notification \"$1\" with title \"Snapdot\" sound name \"Basso\""; }
 
 [[ -f $CONF/config.env ]] || { status skipped noconfig; exit 0; }
-MIN_HOURS=20 KEEP_DAILY=7 KEEP_WEEKLY=4 KEEP_MONTHLY=12 MIN_BATTERY=20
+MIN_HOURS=20 KEEP_DAILY=7 KEEP_WEEKLY=4 KEEP_MONTHLY=12 MIN_BATTERY=20 ICLOUD_DOWNLOAD=1
 source $CONF/config.env
 [[ -n ${RESTIC_REPOSITORY:-} && -n $RESTIC ]] || { status skipped noconfig; exit 0; }
 export RESTIC_REPOSITORY
@@ -49,9 +49,12 @@ icloud_skip=0; : > $STATE/icloud-excludes
 for p in "${paths[@]}"; do
   [[ $p == "$HOME/Library/Mobile Documents/"* ]] || continue
   [[ -n $(find "$p" -type f -flags +dataless -print -quit 2>/dev/null) ]] || continue
-  log "icloud downloading $p"
-  brctl download "$p" >/dev/null 2>&1
-  for i in {1..30}; do [[ -z $(find "$p" -type f -flags +dataless -print -quit 2>/dev/null) ]] && break; sleep 10; done
+  if [[ ${ICLOUD_DOWNLOAD:-1} == 1 ]]; then
+    log "icloud downloading $p"
+    # official download request through the app binary; brctl as a fallback
+    "${0:A:h}/snapdot" --download-icloud >/dev/null 2>&1 || brctl download "$p" >/dev/null 2>&1
+    for i in {1..30}; do [[ -z $(find "$p" -type f -flags +dataless -print -quit 2>/dev/null) ]] && break; sleep 10; done
+  fi
   # restic exclude patterns: escape glob characters in file names
   find "$p" -type f -flags +dataless 2>/dev/null | sed -e 's/[][*?\\]/\\&/g' >> $STATE/icloud-excludes
 done

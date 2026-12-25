@@ -203,3 +203,28 @@ func restoreFile(_ c: Config, _ f: FoundFile, into base: String = home + "/Downl
     guard r.status == 0 else { return .failure(ResticError(lastLine(r.err, "restic restore: exit \(r.status)"))) }
     return .success(target.appendingPathComponent(f.path))
 }
+
+// MARK: iCloud Drive
+
+/// Backed-up folders inside iCloud Drive (only those can contain cloud-only files).
+func icloudPaths(_ c: Config) -> [String] {
+    c.paths.map { ($0 as NSString).expandingTildeInPath }.filter { $0.hasPrefix(home + "/Library/Mobile Documents/") }
+}
+
+/// Asks iCloud to download every file under `paths` that exists only in the cloud.
+/// Uses the official API; reading such a file from a background job fails with "resource deadlock avoided".
+/// Returns how many downloads were requested.
+@discardableResult
+func requestICloudDownloads(_ paths: [String]) -> Int {
+    var requested = 0
+    let keys: [URLResourceKey] = [.ubiquitousItemDownloadingStatusKey, .isRegularFileKey]
+    for p in paths {
+        guard let it = FileManager.default.enumerator(at: URL(fileURLWithPath: p), includingPropertiesForKeys: keys) else { continue }
+        for case let url as URL in it {
+            guard let v = try? url.resourceValues(forKeys: Set(keys)), v.isRegularFile == true,
+                  let s = v.ubiquitousItemDownloadingStatus, s != .current else { continue }
+            if (try? FileManager.default.startDownloadingUbiquitousItem(at: url)) != nil { requested += 1 }
+        }
+    }
+    return requested
+}

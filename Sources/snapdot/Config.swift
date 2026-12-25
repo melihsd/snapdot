@@ -20,6 +20,7 @@ func L(_ en: String, _ de: String) -> String { isGerman ? de : en }
 struct Config: Equatable {
     var repository = "", restUser = ""
     var minHours = 20, keepDaily = 7, keepWeekly = 4, keepMonthly = 12
+    var icloudDownload = true   // download iCloud files that exist only in the cloud before backing them up
     var paths: [String] = []
     var excludes = ""
 
@@ -34,6 +35,7 @@ struct Config: Equatable {
         c.keepDaily = Int(env["KEEP_DAILY"] ?? "") ?? c.keepDaily
         c.keepWeekly = Int(env["KEEP_WEEKLY"] ?? "") ?? c.keepWeekly
         c.keepMonthly = Int(env["KEEP_MONTHLY"] ?? "") ?? c.keepMonthly
+        c.icloudDownload = env["ICLOUD_DOWNLOAD"].map { $0 != "0" } ?? c.icloudDownload
         c.paths = read(confDir + "/paths").split(separator: "\n")
             .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         c.excludes = read(confDir + "/excludes")
@@ -50,6 +52,7 @@ struct Config: Equatable {
         KEEP_DAILY=\(keepDaily)
         KEEP_WEEKLY=\(keepWeekly)
         KEEP_MONTHLY=\(keepMonthly)
+        ICLOUD_DOWNLOAD=\(icloudDownload ? 1 : 0)
 
         """
         try env.write(toFile: confDir + "/config.env", atomically: true, encoding: .utf8)
