@@ -25,6 +25,7 @@ final class SettingsModel: ObservableObject {
     var previewModel: Model?   // set only for screenshots
     @Published var page: Page? = .repository
     @Published var route: String?   // the address the last check used
+    var messageTarget = "repo"      // which password field the save message belongs to: "repo" or "rest"
 
     init() {}
     /// Sample data for screenshots; nothing is written to disk or the Keychain.
@@ -42,6 +43,7 @@ final class SettingsModel: ObservableObject {
     func savePasswords(then next: ((Config) -> RepoStatus)? = nil) {
         let keychainError = L("Could not write to the Keychain", "Schlüsselbund konnte nicht geschrieben werden")
         message = ""
+        messageTarget = repoPassword.isEmpty ? "rest" : "repo"
         if !restPassword.isEmpty {
             guard Keychain.set(restKey, restPassword) else { message = keychainError; return }
             restPassword = ""; hasRestPassword = true
@@ -287,7 +289,8 @@ struct RepositoryPage: View {
                         }
                     }
                     DisclosureGroup(L("Enter a different password", "Anderes Passwort eintragen"), isExpanded: $useOther) {
-                        SecureField(L("Password", "Passwort"), text: $vm.repoPassword)
+                        PasswordField(label: L("Password", "Passwort"), text: $vm.repoPassword, prompt: "", onSave: { vm.savePasswords() })
+                        if vm.messageTarget == "repo" { SaveMessage(text: vm.message) }
                         Text(L("For example after the password was renewed on another Mac. It is only saved if it opens the repository.",
                                "Zum Beispiel, nachdem das Passwort auf einem anderen Mac erneuert wurde. Es wird nur gespeichert, wenn es das Repository öffnet."))
                             .font(.footnote).foregroundStyle(.secondary)
@@ -300,10 +303,11 @@ struct RepositoryPage: View {
             } else {
                 Section {
                     HStack {
-                        TextField(L("Password", "Passwort"), text: $vm.repoPassword).font(.system(.body, design: .monospaced))
+                        PasswordField(label: L("Password", "Passwort"), text: $vm.repoPassword, prompt: "", secure: false, onSave: { vm.savePasswords() })
                         Button(L("Generate", "Erzeugen")) { vm.repoPassword = generatePassword() }
                         Button(L("Copy", "Kopieren")) { copyToClipboard(vm.repoPassword) }.disabled(vm.repoPassword.isEmpty)
                     }
+                    if vm.messageTarget == "repo" { SaveMessage(text: vm.message) }
                 } header: { Text(L("Password", "Passwort")) } footer: {
                     Text(L("New repository: generate one and store it in your password manager before saving. Existing repository: enter its password.",
                            "Neues Repository: eins erzeugen und vor dem Speichern im Passwort-Manager ablegen. Bestehendes Repository: dessen Passwort eintragen."))
@@ -313,18 +317,22 @@ struct RepositoryPage: View {
 
             Section {
                 AddressRow(label: L("Address", "Adresse"), repo: $vm.config.repository,
-                           prompt: "rest:http://nas.local:8000/user/mac", onRemove: nil)
+                           prompt: "rest:http://nas.local:8000/user/mac", onRemove: nil,
+                           active: !vm.config.alternates.isEmpty && vm.route == vm.config.repository)
                 ForEach(vm.config.alternates.indices, id: \.self) { i in
                     AddressRow(label: L("Then try", "Dann versuchen"), repo: Binding(
                         get: { vm.config.alternates.indices.contains(i) ? vm.config.alternates[i] : "" },
                         set: { if vm.config.alternates.indices.contains(i) { vm.config.alternates[i] = $0 } }),
                                prompt: "rest:https://backup.example.com/user/mac",
-                               onRemove: { vm.config.alternates.remove(at: i) }, primary: vm.config.repository)
+                               onRemove: { vm.config.alternates.remove(at: i) }, primary: vm.config.repository,
+                               active: vm.config.alternates.indices.contains(i) && vm.route == vm.config.alternates[i])
                 }
                 Button(L("Add another address …", "Weitere Adresse hinzufügen …")) { vm.config.alternates.append("") }
                 TextField(L("Server user", "Server-Benutzer"), text: $vm.config.restUser, prompt: Text(L("optional", "optional")))
-                SecureField(L("Server password", "Server-Passwort"), text: $vm.restPassword,
-                            prompt: Text(vm.hasRestPassword ? L("saved – leave empty to keep", "gespeichert – leer lassen zum Behalten") : L("optional", "optional")))
+                PasswordField(label: L("Server password", "Server-Passwort"), text: $vm.restPassword,
+                              prompt: vm.hasRestPassword ? L("saved – type to replace", "gespeichert – zum Ersetzen eintippen") : L("optional", "optional"),
+                              onSave: { vm.savePasswords() })
+                if vm.messageTarget == "rest" { SaveMessage(text: vm.message) }
             } header: { Text(L("Connection", "Verbindung")) } footer: {
                 Text(L("Any restic repository works. Several addresses are tried in order and the first that answers is used – e.g. the home network first, then the internet or Tailscale. They must point to the same repository.",
                        "Jedes restic-Repository funktioniert. Mehrere Adressen werden der Reihe nach probiert, die erste, die antwortet, wird genutzt – z. B. zuerst das Heimnetz, dann Internet oder Tailscale. Alle müssen auf dasselbe Repository zeigen."))
@@ -339,27 +347,6 @@ struct RepositoryPage: View {
                 } icon: { Image(systemName: "info.circle").foregroundStyle(.secondary) }
             }
 
-            Section {
-                HStack {
-                    if vm.message == L("Saved", "Gespeichert") || vm.message == L("Password renewed", "Passwort erneuert") {
-                        Label(vm.message, systemImage: "checkmark.circle.fill").font(.callout).foregroundStyle(.green)
-                    } else if !vm.message.isEmpty {
-                        Text(vm.message).font(.callout).foregroundStyle(.secondary).lineLimit(3)
-                    } else {
-                        Text(L("Addresses and settings save themselves. Passwords are saved with this button.",
-                               "Adressen und Einstellungen speichern sich selbst. Passwörter speichert dieser Knopf."))
-                            .font(.callout).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Button(L("Save", "Speichern")) {
-                        NSApp.keyWindow?.makeFirstResponder(nil)   // leave the field, so it is clear the input was taken
-                        vm.savePasswords()
-                    }
-                    .keyboardShortcut(.defaultAction)
-                    // only blue (and clickable) when a password was typed; everything else saves on its own
-                    .disabled(vm.restPassword.isEmpty && vm.repoPassword.isEmpty)
-                }
-            }
         }
         .sheet(isPresented: $showRenew) { RenewPasswordSheet(vm: vm) }
         .onAppear { if vm.status == .unknown && vm.config.isSetUp && vm.hasRepoPassword { vm.test() } }
@@ -891,6 +878,8 @@ struct AddressRow: View {
     let prompt: String
     let onRemove: (() -> Void)?
     var primary: String? = nil   // set for further addresses: they must reach the same repository path
+    var active = false           // this is the address Snapdot uses right now
+    @State private var answers: Bool?
 
     var body: some View {
         let trimmed = repo.trimmingCharacters(in: .whitespaces)
@@ -902,6 +891,21 @@ struct AddressRow: View {
                     Text(routeLabel(trimmed)).font(.system(size: 10, weight: .semibold))
                         .padding(.horizontal, 6).padding(.vertical, 2)
                         .background(Capsule().fill(Color.secondary.opacity(0.15))).foregroundStyle(.secondary)
+                    if active {
+                        Text(L("in use", "aktiv")).font(.system(size: 10, weight: .semibold))
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(Capsule().fill(Color.green.opacity(0.18))).foregroundStyle(.green)
+                    }
+                    Group {
+                        if let ok = answers {
+                            Image(systemName: ok ? "checkmark.circle.fill" : "xmark.circle.fill")
+                                .foregroundStyle(ok ? Color.green : Color(nsColor: ledRed))
+                                .help(ok ? L("Answers", "Antwortet") : L("Does not answer right now", "Antwortet gerade nicht"))
+                        } else {
+                            ProgressView().controlSize(.mini).help(L("Checking …", "Prüfe …"))
+                        }
+                    }
+                    .frame(width: 16)
                 }
                 if let onRemove {
                     Button(action: onRemove) { Image(systemName: "minus.circle") }.buttonStyle(.borderless).help(L("Remove", "Entfernen"))
@@ -917,6 +921,50 @@ struct AddressRow: View {
                         "Übers Internet https nutzen – mit http geht das Server-Passwort unverschlüsselt durchs Netz."),
                       systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(.orange)
             }
+        }
+        // checked when the page opens and shortly after the address was edited
+        .task(id: trimmed) {
+            answers = nil
+            guard !trimmed.isEmpty else { return }
+            try? await Task.sleep(for: .milliseconds(700))
+            guard !Task.isCancelled else { return }
+            let ok = await Task.detached { reachable(trimmed) }.value
+            if !Task.isCancelled { answers = ok }
+        }
+    }
+}
+
+/// A password field with Discard / Save right next to it, shown as soon as something was typed.
+struct PasswordField: View {
+    let label: String
+    @Binding var text: String
+    let prompt: String
+    var secure = true
+    let onSave: () -> Void
+
+    var body: some View {
+        HStack {
+            if secure { SecureField(label, text: $text, prompt: Text(prompt)) }
+            else { TextField(label, text: $text, prompt: Text(prompt)).font(.system(.body, design: .monospaced)) }
+            if !text.isEmpty {
+                Button(L("Discard", "Verwerfen")) { text = ""; NSApp.keyWindow?.makeFirstResponder(nil) }
+                Button(L("Save", "Speichern")) { NSApp.keyWindow?.makeFirstResponder(nil); onSave() }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+    }
+}
+
+/// Result of the last password save, shown under the field it belongs to; success fades on its own.
+struct SaveMessage: View {
+    let text: String
+    var body: some View {
+        if text == L("Saved", "Gespeichert") || text == L("Password renewed", "Passwort erneuert") {
+            Label(text, systemImage: "checkmark.circle.fill").font(.callout).foregroundStyle(.green)
+        } else if !text.isEmpty {
+            Label(text, systemImage: "exclamationmark.triangle.fill").font(.callout).foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }
