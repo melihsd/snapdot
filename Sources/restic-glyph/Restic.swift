@@ -33,6 +33,56 @@ enum Keychain {
     static func has(_ service: String) -> Bool {
         runSync("/usr/bin/security", ["find-generic-password", "-s", service]).status == 0
     }
+    static func delete(_ service: String) {
+        runSync("/usr/bin/security", ["delete-generic-password", "-s", service])
+    }
+}
+
+func lastLine(_ s: String, _ fallback: String) -> String { s.split(separator: "\n").last.map(String.init) ?? fallback }
+
+/// Changes the repository password with `restic key passwd`. Returns nil on success, otherwise what went wrong.
+/// Order is chosen so no failure can lose access:
+///  1. the saved password must open the repository
+///  2. the new password is parked in the Keychain as "-repo-pending" before anything changes
+///  3. restic adds a key for the new password and removes the old one
+///  4. the new password must open the repository
+///  5. only then it replaces the saved password; the pending entry is removed
+func changeRepoPassword(_ c: Config, to new: String) -> String? {
+    guard let bin = resticBin else { return L("restic not found", "restic nicht gefunden") }
+    guard case .ok = verifyRepoPassword(c, Keychain.get(repoKey) ?? "") else {
+        return L("The saved password does not open the repository, so it cannot be changed here.",
+                 "Das gespeicherte Passwort öffnet das Repository nicht, daher kann es hier nicht geändert werden.")
+    }
+    guard Keychain.set(pendingKey, new) else { return L("Could not write to the Keychain", "Schlüsselbund konnte nicht geschrieben werden") }
+
+    // restic reads the new password from a file; it lives in a private temp folder only while restic runs
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("restic-glyph-" + UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let file = dir.appendingPathComponent("new-password")
+    do {
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        guard FileManager.default.createFile(atPath: file.path, contents: Data(new.utf8), attributes: [.posixPermissions: 0o600]) else { throw CocoaError(.fileWriteUnknown) }
+    } catch { Keychain.delete(pendingKey); return error.localizedDescription }
+
+    let r = runSync(bin, ["key", "passwd", "--new-password-file", file.path], env: resticEnv(c), timeout: 120)
+    guard r.status == 0 else { Keychain.delete(pendingKey); return lastLine(r.err, "restic key passwd: exit \(r.status)") }
+
+    guard case .ok = verifyRepoPassword(c, new) else {
+        return L("restic reported success, but the new password does not open the repository. It is kept in the Keychain as \(pendingKey).",
+                 "restic meldete Erfolg, aber das neue Passwort öffnet das Repository nicht. Es liegt im Schlüsselbund als \(pendingKey).")
+    }
+    guard Keychain.set(repoKey, new) else {
+        return L("The password was changed but could not be saved. It is in the Keychain as \(pendingKey) – copy it to your password manager now.",
+                 "Das Passwort wurde geändert, konnte aber nicht gespeichert werden. Es liegt im Schlüsselbund als \(pendingKey) – jetzt in den Passwort-Manager kopieren.")
+    }
+    Keychain.delete(pendingKey)
+    return nil
+}
+
+func generatePassword() -> String {
+    var bytes = [UInt8](repeating: 0, count: 24)
+    _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+    return Data(bytes).base64EncodedString()
 }
 
 let resticBin = ["/opt/homebrew/bin/restic", "/usr/local/bin/restic", "/usr/bin/restic"]

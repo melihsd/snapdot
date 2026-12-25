@@ -1,4 +1,5 @@
 import AppKit
+import LocalAuthentication
 import SwiftUI
 
 final class SettingsModel: ObservableObject {
@@ -9,10 +10,21 @@ final class SettingsModel: ObservableObject {
     @Published var hasRepoPassword = Keychain.has(repoKey)
     @Published var status: RepoStatus = .unknown
     @Published var message = ""
+    @Published var revealed: String?
+    @Published var changing = false
+    @Published var changeError: String?
+
+    init() {}
+    /// Sample data for screenshots; nothing is read from or written to disk or the Keychain.
+    init(preview: Config, status: RepoStatus) {
+        config = preview; self.status = status; hasRepoPassword = true; hasRestPassword = true
+    }
+
+    var backupRunning: Bool { readModel(config).mode == .running }
 
     /// Saves typed passwords, then optionally runs `next` against the repository.
     /// A repository password only replaces a saved one after restic confirmed it opens the repository,
-    /// so a typo or a freshly generated password can never lock you out of an existing backup.
+    /// so a typo or a generated password can never lock you out of an existing backup.
     func savePasswords(then next: ((Config) -> RepoStatus)? = nil) {
         let keychainError = L("Could not write to the Keychain", "Schlüsselbund konnte nicht geschrieben werden")
         message = ""
@@ -47,14 +59,42 @@ final class SettingsModel: ObservableObject {
         }
     }
 
-    func generateRepoPassword() {
-        var bytes = [UInt8](repeating: 0, count: 24)
-        _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
-        repoPassword = Data(bytes).base64EncodedString()
-    }
-
     func test() { savePasswords(then: checkRepo) }
     func create() { savePasswords(then: initRepo) }
+
+    /// Touch ID or the Mac password before anything that reveals or replaces the repository key.
+    func authenticate(_ reason: String, then: @escaping () -> Void) {
+        let ctx = LAContext()
+        var err: NSError?
+        guard ctx.canEvaluatePolicy(.deviceOwnerAuthentication, error: &err) else {
+            message = err?.localizedDescription ?? L("Identification is not available", "Identifizierung nicht verfügbar"); return
+        }
+        ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason) { ok, e in
+            DispatchQueue.main.async {
+                if ok { then() } else if let e = e as? LAError, e.code != .userCancel, e.code != .appCancel { self.message = e.localizedDescription }
+            }
+        }
+    }
+
+    func reveal() {
+        authenticate(L("show the repository password", "das Repository-Passwort anzeigen")) {
+            self.revealed = Keychain.get(repoKey)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 60) { self.revealed = nil }   // hide again after a minute
+        }
+    }
+
+    func changePassword(to new: String, done: @escaping (Bool) -> Void) {
+        changing = true; changeError = nil
+        let c = config
+        DispatchQueue.global().async {
+            let err = changeRepoPassword(c, to: new)
+            DispatchQueue.main.async {
+                self.changing = false; self.changeError = err
+                if err == nil { self.revealed = nil; self.message = L("Password renewed", "Passwort erneuert"); self.test() }
+                done(err == nil)
+            }
+        }
+    }
 
     func addFolders() {
         let panel = NSOpenPanel()
@@ -69,84 +109,237 @@ final class SettingsModel: ObservableObject {
     }
 }
 
-struct SettingsView: View {
-    @ObservedObject var vm: SettingsModel
-    var body: some View {
-        TabView {
-            AccountTab(vm: vm).tabItem { Label(L("Account", "Konto"), systemImage: "person.crop.circle") }
-            FoldersTab(vm: vm).tabItem { Label(L("Folders", "Ordner"), systemImage: "folder") }
-            ScheduleTab(vm: vm).tabItem { Label(L("Schedule", "Zeitplan"), systemImage: "clock") }
+func copyToClipboard(_ s: String) {
+    NSPasteboard.general.clearContents(); NSPasteboard.general.setString(s, forType: .string)
+}
+
+// MARK: Window layout: sidebar + page
+
+enum Page: String, CaseIterable, Identifiable {
+    case repository, folders, schedule
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .repository: return L("Repository", "Repository")
+        case .folders: return L("Folders", "Ordner")
+        case .schedule: return L("Schedule", "Zeitplan")
         }
-        .frame(width: 540, height: 460)
+    }
+    var subtitle: String {
+        switch self {
+        case .repository: return L("Where your backups are stored, its status and the password that encrypts them.",
+                                   "Wo deine Backups liegen, ihr Status und das Passwort, das sie verschlüsselt.")
+        case .folders: return L("What gets backed up and what is skipped.", "Was gesichert wird und was nicht.")
+        case .schedule: return L("How often backups run and how long they are kept.", "Wie oft gesichert wird und wie lange Stände bleiben.")
+        }
+    }
+    var icon: String {
+        switch self {
+        case .repository: return "externaldrive"
+        case .folders: return "folder"
+        case .schedule: return "clock"
+        }
     }
 }
 
-struct AccountTab: View {
+struct SettingsView: View {
     @ObservedObject var vm: SettingsModel
+    @State var page: Page? = .repository
+
     var body: some View {
-        Form {
-            Section(L("Repository", "Repository")) {
-                TextField(L("Location", "Adresse"), text: $vm.config.repository, prompt: Text(verbatim: "rest:http://nas.local:8000/user/mac"))
-                TextField(L("Server user (REST)", "Server-Benutzer (REST)"), text: $vm.config.restUser, prompt: Text(L("optional", "optional")))
-                SecureField(L("Server password", "Server-Passwort"), text: $vm.restPassword,
-                            prompt: Text(vm.hasRestPassword ? L("saved – leave empty to keep", "gespeichert – leer lassen zum Behalten") : L("optional", "optional")))
-                HStack {
-                    SecureField(L("Repository password", "Repository-Passwort"), text: $vm.repoPassword,
-                                prompt: Text(vm.hasRepoPassword ? L("saved – leave empty to keep", "gespeichert – leer lassen zum Behalten") : L("required", "erforderlich")))
-                    // only for a new setup: a generated password cannot open an existing repository
-                    if !vm.hasRepoPassword {
-                        Button(L("Generate", "Erzeugen")) { vm.generateRepoPassword() }
-                            .help(L("Creates a random password for a new repository. Copy it to your password manager before saving.",
-                                    "Erzeugt ein zufälliges Passwort für ein neues Repository. Vor dem Speichern in den Passwort-Manager kopieren."))
+        NavigationSplitView {
+            List(selection: $page) {
+                ForEach(Page.allCases) { p in Label(p.title, systemImage: p.icon).tag(p) }
+            }
+            .safeAreaInset(edge: .top) { SidebarHeader(vm: vm) }
+            .navigationSplitViewColumnWidth(min: 190, ideal: 200, max: 240)
+        } detail: {
+            let p = page ?? .repository
+            VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(p.title).font(.system(size: 22, weight: .semibold))
+                    Text(p.subtitle).foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 28).padding(.top, 20).padding(.bottom, 6)
+                Group {
+                    switch p {
+                    case .repository: RepositoryPage(vm: vm)
+                    case .folders: FoldersPage(vm: vm)
+                    case .schedule: SchedulePage(vm: vm)
                     }
                 }
-                if vm.hasRepoPassword {
-                    Text(L("A new password is only saved if it opens the repository. To change the repository's password, run `restic key passwd` first.",
-                           "Ein neues Passwort wird nur gespeichert, wenn es das Repository öffnet. Um das Passwort des Repositorys zu ändern, zuerst `restic key passwd` ausführen."))
+                .formStyle(.grouped)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+        .frame(minWidth: 780, minHeight: 560)
+    }
+}
+
+struct SidebarHeader: View {
+    @ObservedObject var vm: SettingsModel
+    var body: some View {
+        let m = readModel(vm.config)
+        HStack(spacing: 10) {
+            Image(nsImage: barImage(m, t: 0))
+            VStack(alignment: .leading, spacing: 1) {
+                Text("restic-glyph").font(.system(size: 13, weight: .semibold))
+                Text(m.title).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer()
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10)
+    }
+}
+
+// MARK: Repository page: drive card, password, connection
+
+struct RepositoryPage: View {
+    @ObservedObject var vm: SettingsModel
+    @State private var showRenew = false
+    @State private var useOther = false
+
+    var body: some View {
+        Form {
+            Section { DriveCard(vm: vm) }
+
+            if vm.hasRepoPassword {
+                Section {
+                    if let pw = vm.revealed {
+                        HStack {
+                            Image(systemName: "key.fill").foregroundStyle(.secondary)
+                            Text(pw).font(.system(.body, design: .monospaced)).textSelection(.enabled).lineLimit(1).truncationMode(.middle)
+                            Spacer()
+                            Button(L("Copy", "Kopieren")) { copyToClipboard(pw) }
+                            Button(L("Hide", "Verbergen")) { vm.revealed = nil }
+                        }
+                    } else {
+                        LabeledContent {
+                            Button(L("Show …", "Anzeigen …")) { vm.reveal() }
+                        } label: {
+                            Label(L("Saved in the Keychain", "Im Schlüsselbund gespeichert"), systemImage: "key.fill")
+                        }
+                    }
+                    LabeledContent {
+                        Button(L("Renew …", "Erneuern …")) {
+                            vm.authenticate(L("renew the repository password", "das Repository-Passwort erneuern")) { vm.changeError = nil; showRenew = true }
+                        }
+                        .disabled(!vm.config.isSetUp)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(L("Renew password", "Passwort erneuern"))
+                            Text(L("restic re-keys the repository; your backups stay as they are.", "restic tauscht den Schlüssel; deine Backups bleiben, wie sie sind."))
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
+                    DisclosureGroup(L("Enter a different password", "Anderes Passwort eintragen"), isExpanded: $useOther) {
+                        SecureField(L("Password", "Passwort"), text: $vm.repoPassword)
+                        Text(L("For example after the password was renewed on another Mac. It is only saved if it opens the repository.",
+                               "Zum Beispiel, nachdem das Passwort auf einem anderen Mac erneuert wurde. Es wird nur gespeichert, wenn es das Repository öffnet."))
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                } header: { Text(L("Password", "Passwort")) } footer: {
+                    Text(L("Showing and renewing ask for Touch ID or your Mac password. Keep a copy in your password manager.",
+                           "Anzeigen und Erneuern fragen nach Touch ID oder deinem Mac-Passwort. Bewahre eine Kopie im Passwort-Manager auf."))
                         .font(.footnote).foregroundStyle(.secondary)
                 }
-                if !vm.repoPassword.isEmpty && !vm.hasRepoPassword {
-                    Text(vm.repoPassword).font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
+            } else {
+                Section {
+                    HStack {
+                        TextField(L("Password", "Passwort"), text: $vm.repoPassword).font(.system(.body, design: .monospaced))
+                        Button(L("Generate", "Erzeugen")) { vm.repoPassword = generatePassword() }
+                        Button(L("Copy", "Kopieren")) { copyToClipboard(vm.repoPassword) }.disabled(vm.repoPassword.isEmpty)
+                    }
+                } header: { Text(L("Password", "Passwort")) } footer: {
+                    Text(L("New repository: generate one and store it in your password manager before saving. Existing repository: enter its password.",
+                           "Neues Repository: eins erzeugen und vor dem Speichern im Passwort-Manager ablegen. Bestehendes Repository: dessen Passwort eintragen."))
+                        .font(.footnote).foregroundStyle(.secondary)
                 }
             }
-            Section(L("Status", "Status")) {
-                HStack(spacing: 8) {
-                    statusIcon
-                    Text(statusText).lineLimit(2)
-                    Spacer()
-                    if vm.status == .missing { Button(L("Create repository", "Repository anlegen")) { vm.create() } }
-                    Button(L("Test connection", "Verbindung testen")) { vm.test() }.disabled(vm.status == .checking)
-                }
+
+            Section {
+                TextField(L("Location", "Adresse"), text: $vm.config.repository, prompt: Text(verbatim: "rest:http://nas.local:8000/user/mac"))
+                TextField(L("Server user", "Server-Benutzer"), text: $vm.config.restUser, prompt: Text(L("optional", "optional")))
+                SecureField(L("Server password", "Server-Passwort"), text: $vm.restPassword,
+                            prompt: Text(vm.hasRestPassword ? L("saved – leave empty to keep", "gespeichert – leer lassen zum Behalten") : L("optional", "optional")))
+            } header: { Text(L("Connection", "Verbindung")) } footer: {
+                Text(L("Any restic repository works. For a rest-server the backup only starts when the server answers, so a home server is simply skipped while you are away.",
+                       "Jedes restic-Repository funktioniert. Bei einem rest-server startet das Backup nur, wenn der Server antwortet – ein Heimserver wird unterwegs einfach übersprungen."))
+                    .font(.footnote).foregroundStyle(.secondary)
             }
+
+            Section {
+                Label {
+                    Text(L("Forgot the password? restic cannot reset or recover it – that is what keeps your backups private. Without it the existing backups cannot be read; the only way forward is a new repository at a new location.",
+                           "Passwort vergessen? restic kann es weder zurücksetzen noch wiederherstellen – genau das hält deine Backups privat. Ohne Passwort sind die bestehenden Backups nicht lesbar; dann hilft nur ein neues Repository an einer neuen Adresse."))
+                        .font(.callout).foregroundStyle(.secondary)
+                } icon: { Image(systemName: "info.circle").foregroundStyle(.secondary) }
+            }
+
             Section {
                 HStack {
-                    Text(L("Passwords are stored in the macOS Keychain. Keep the repository password somewhere safe – without it the backup cannot be restored.",
-                           "Passwörter liegen im macOS-Schlüsselbund. Bewahre das Repository-Passwort zusätzlich sicher auf – ohne es lässt sich das Backup nicht wiederherstellen."))
-                        .font(.footnote).foregroundStyle(.secondary)
+                    if !vm.message.isEmpty { Text(vm.message).font(.callout).foregroundStyle(.secondary).lineLimit(3) }
                     Spacer()
-                    if !vm.message.isEmpty { Text(vm.message).font(.footnote).foregroundStyle(.secondary).lineLimit(3) }
                     Button(L("Save", "Speichern")) { vm.savePasswords() }.keyboardShortcut(.defaultAction)
                 }
             }
         }
-        .formStyle(.grouped)
+        .sheet(isPresented: $showRenew) { RenewPasswordSheet(vm: vm) }
+        .onAppear { if vm.status == .unknown && vm.config.isSetUp && vm.hasRepoPassword { vm.test() } }
+    }
+}
+
+/// The repository shown like an attached drive: icon with status badge, name, status line, tags.
+struct DriveCard: View {
+    @ObservedObject var vm: SettingsModel
+    var body: some View {
+        HStack(alignment: .center, spacing: 16) {
+            ZStack(alignment: .bottomTrailing) {
+                Image(systemName: "externaldrive.fill")
+                    .font(.system(size: 46, weight: .regular))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 64, height: 56)
+                StatusIcon(status: vm.status)
+                    .font(.system(size: 18))
+                    .background(Circle().fill(Color(nsColor: .controlBackgroundColor)).padding(-2))
+            }
+            VStack(alignment: .leading, spacing: 5) {
+                Text(vm.config.isSetUp ? vm.config.target : L("No repository connected", "Kein Repository verbunden"))
+                    .font(.system(size: 16, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+                Text(statusText).foregroundStyle(.secondary).lineLimit(2)
+                HStack(spacing: 6) {
+                    Tag(text: backend, symbol: "network")
+                    Tag(text: L("Encrypted", "Verschlüsselt"), symbol: "lock.fill")
+                    if !vm.config.restUser.isEmpty { Tag(text: vm.config.restUser, symbol: "person.fill") }
+                }
+            }
+            Spacer()
+            VStack(alignment: .trailing, spacing: 6) {
+                Button { vm.test() } label: { Label(L("Refresh", "Aktualisieren"), systemImage: "arrow.clockwise") }
+                    .disabled(vm.status == .checking || !vm.config.isSetUp)
+                if vm.status == .missing {
+                    Button(L("Create repository", "Repository anlegen")) { vm.create() }.disabled(!vm.hasRepoPassword)
+                }
+            }
+        }
+        .padding(.vertical, 8)
     }
 
-    @ViewBuilder var statusIcon: some View {
-        switch vm.status {
-        case .checking: ProgressView().controlSize(.small)
-        case .ok: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-        case .missing: Image(systemName: "questionmark.circle.fill").foregroundStyle(.orange)
-        case .error: Image(systemName: "xmark.octagon.fill").foregroundStyle(Color(nsColor: glyphRed))
-        case .unknown: Image(systemName: "circle.dashed").foregroundStyle(.secondary)
-        }
+    var backend: String {
+        let r = vm.config.repository
+        if r.hasPrefix("rest:") { return "REST" }
+        if r.hasPrefix("sftp:") { return "SFTP" }
+        if r.hasPrefix("s3:") { return "S3" }
+        if r.hasPrefix("b2:") { return "B2" }
+        if r.hasPrefix("rclone:") { return "rclone" }
+        return r.isEmpty ? "–" : L("Local", "Lokal")
     }
 
     var statusText: String {
         switch vm.status {
-        case .unknown: return L("Not tested yet", "Noch nicht getestet")
+        case .unknown: return vm.config.isSetUp ? L("Not checked yet", "Noch nicht geprüft") : L("Enter a location below", "Unten eine Adresse eintragen")
         case .checking: return L("Connecting …", "Verbinde …")
-        case .missing: return L("Connected, but there is no repository yet", "Verbunden, aber dort gibt es noch kein Repository")
+        case .missing: return L("Reachable, but there is no repository yet", "Erreichbar, aber dort gibt es noch kein Repository")
         case .error(let e): return e
         case .ok(let n, let last):
             let l = last.map { " · " + L("latest", "neuester") + " " + ago(Date().timeIntervalSince($0)) } ?? ""
@@ -155,7 +348,90 @@ struct AccountTab: View {
     }
 }
 
-struct FoldersTab: View {
+struct Tag: View {
+    let text: String, symbol: String
+    var body: some View {
+        Label(text, systemImage: symbol).font(.system(size: 10, weight: .medium)).labelStyle(.titleAndIcon)
+            .padding(.horizontal, 7).padding(.vertical, 3)
+            .background(Capsule().fill(Color.secondary.opacity(0.15)))
+            .foregroundStyle(.secondary)
+    }
+}
+
+struct StatusIcon: View {
+    let status: RepoStatus
+    var body: some View {
+        switch status {
+        case .checking: ProgressView().controlSize(.small)
+        case .ok: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+        case .missing: Image(systemName: "questionmark.circle.fill").foregroundStyle(.orange)
+        case .error: Image(systemName: "xmark.octagon.fill").foregroundStyle(Color(nsColor: glyphRed))
+        case .unknown: Image(systemName: "circle.dashed").foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// Renewing: choose or generate the new password, restic re-keys the repository, then the new password is shown.
+struct RenewPasswordSheet: View {
+    @ObservedObject var vm: SettingsModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var newPassword = generatePassword()
+    @State private var renewed: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if let pw = renewed {
+                Label(L("Password renewed", "Passwort erneuert"), systemImage: "checkmark.seal.fill")
+                    .font(.title3.weight(.semibold)).foregroundStyle(.green)
+                Text(L("This is the new repository password. It is saved in the Keychain – store a copy in your password manager now. The old password no longer works.",
+                       "Das ist das neue Repository-Passwort. Es ist im Schlüsselbund gespeichert – lege jetzt eine Kopie im Passwort-Manager ab. Das alte Passwort funktioniert nicht mehr."))
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Text(pw).font(.system(.body, design: .monospaced)).textSelection(.enabled)
+                        .padding(8).frame(maxWidth: .infinity, alignment: .leading)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.12)))
+                    Button(L("Copy", "Kopieren")) { copyToClipboard(pw) }
+                }
+                HStack { Spacer(); Button(L("Done", "Fertig")) { dismiss() }.keyboardShortcut(.defaultAction) }
+            } else {
+                Text(L("Renew repository password", "Repository-Passwort erneuern")).font(.title3.weight(.semibold))
+                Text(L("restic re-encrypts the repository key with a new password. Your backups stay as they are; the old password stops working.",
+                       "restic verschlüsselt den Repository-Schlüssel mit einem neuen Passwort. Deine Backups bleiben, wie sie sind; das alte Passwort funktioniert danach nicht mehr."))
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    TextField(L("New password", "Neues Passwort"), text: $newPassword).font(.system(.body, design: .monospaced)).textFieldStyle(.roundedBorder)
+                    Button(L("Generate", "Erzeugen")) { newPassword = generatePassword() }
+                }
+                if newPassword.count < 12 {
+                    Text(L("Use at least 12 characters.", "Mindestens 12 Zeichen.")).font(.footnote).foregroundStyle(.orange)
+                }
+                if vm.backupRunning {
+                    Label(L("Wait until the running backup has finished.", "Warte, bis das laufende Backup fertig ist."), systemImage: "hourglass").foregroundStyle(.orange)
+                }
+                if let err = vm.changeError {
+                    Label(err, systemImage: "xmark.octagon.fill").foregroundStyle(Color(nsColor: glyphRed)).fixedSize(horizontal: false, vertical: true)
+                }
+                HStack {
+                    if vm.changing { ProgressView().controlSize(.small); Text(L("Renewing …", "Wird erneuert …")).foregroundStyle(.secondary) }
+                    Spacer()
+                    Button(L("Cancel", "Abbrechen")) { dismiss() }.keyboardShortcut(.cancelAction).disabled(vm.changing)
+                    Button(L("Renew", "Erneuern")) {
+                        let pw = newPassword
+                        vm.changePassword(to: pw) { ok in if ok { renewed = pw } }
+                    }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(newPassword.count < 12 || vm.changing || vm.backupRunning)
+                }
+            }
+        }
+        .padding(22).frame(width: 500)
+        .interactiveDismissDisabled(vm.changing)
+    }
+}
+
+// MARK: Folders and schedule
+
+struct FoldersPage: View {
     @ObservedObject var vm: SettingsModel
     var body: some View {
         Form {
@@ -163,8 +439,8 @@ struct FoldersTab: View {
                 if vm.config.paths.isEmpty { Text(L("No folders yet", "Noch keine Ordner")).foregroundStyle(.secondary) }
                 ForEach(vm.config.paths, id: \.self) { p in
                     HStack {
-                        Image(systemName: FileManager.default.fileExists(atPath: (p as NSString).expandingTildeInPath) ? "folder" : "exclamationmark.triangle")
-                            .foregroundStyle(.secondary)
+                        let exists = FileManager.default.fileExists(atPath: (p as NSString).expandingTildeInPath)
+                        Image(systemName: exists ? "folder.fill" : "exclamationmark.triangle.fill").foregroundStyle(exists ? Color.accentColor : .orange)
                         Text(p).lineLimit(1).truncationMode(.middle)
                         Spacer()
                         Button { vm.config.paths.removeAll { $0 == p } } label: { Image(systemName: "minus.circle") }
@@ -175,39 +451,35 @@ struct FoldersTab: View {
             }
             Section {
                 TextEditor(text: $vm.config.excludes)
-                    .font(.system(.body, design: .monospaced)).frame(minHeight: 110)
-            } header: {
-                Text(L("Exclude", "Ausschließen"))
-            } footer: {
+                    .font(.system(.body, design: .monospaced)).frame(minHeight: 120)
+            } header: { Text(L("Exclude", "Ausschließen")) } footer: {
                 Text(L("One restic exclude pattern per line, e.g. node_modules or $HOME/Library/Caches. Folders with a CACHEDIR.TAG are skipped automatically.",
                        "Ein restic-Ausschlussmuster pro Zeile, z. B. node_modules oder $HOME/Library/Caches. Ordner mit CACHEDIR.TAG werden automatisch übersprungen."))
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }
-        .formStyle(.grouped)
     }
 }
 
-struct ScheduleTab: View {
+struct SchedulePage: View {
     @ObservedObject var vm: SettingsModel
     var body: some View {
         Form {
             Section {
                 Stepper(value: $vm.config.minHours, in: 1...168) {
-                    Text(L("At most every \(vm.config.minHours) h", "Höchstens alle \(vm.config.minHours) Std"))
+                    LabeledContent(L("Back up at most every", "Höchstens alle"), value: L("\(vm.config.minHours) h", "\(vm.config.minHours) Std"))
                 }
-            } header: { Text(L("Backups", "Backups")) } footer: {
+            } footer: {
                 Text(L("Checked every 2 hours. A backup only starts when the server is reachable and the battery is above 20 %.",
                        "Wird alle 2 Stunden geprüft. Ein Backup startet nur, wenn der Server erreichbar ist und der Akku über 20 % liegt."))
                     .font(.footnote).foregroundStyle(.secondary)
             }
             Section(L("Keep snapshots", "Stände behalten")) {
-                Stepper(value: $vm.config.keepDaily, in: 1...90) { Text(L("\(vm.config.keepDaily) daily", "\(vm.config.keepDaily) tägliche")) }
-                Stepper(value: $vm.config.keepWeekly, in: 0...104) { Text(L("\(vm.config.keepWeekly) weekly", "\(vm.config.keepWeekly) wöchentliche")) }
-                Stepper(value: $vm.config.keepMonthly, in: 0...120) { Text(L("\(vm.config.keepMonthly) monthly", "\(vm.config.keepMonthly) monatliche")) }
+                Stepper(value: $vm.config.keepDaily, in: 1...90) { LabeledContent(L("Daily", "Täglich"), value: "\(vm.config.keepDaily)") }
+                Stepper(value: $vm.config.keepWeekly, in: 0...104) { LabeledContent(L("Weekly", "Wöchentlich"), value: "\(vm.config.keepWeekly)") }
+                Stepper(value: $vm.config.keepMonthly, in: 0...120) { LabeledContent(L("Monthly", "Monatlich"), value: "\(vm.config.keepMonthly)") }
             }
         }
-        .formStyle(.grouped)
     }
 }
 
@@ -217,7 +489,9 @@ final class SettingsWindow {
         if window == nil {
             let w = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(vm: SettingsModel())))
             w.title = L("restic-glyph Settings", "restic-glyph Einstellungen")
-            w.styleMask = [.titled, .closable]
+            w.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+            w.toolbarStyle = .unified
+            w.setContentSize(NSSize(width: 860, height: 640))
             w.isReleasedWhenClosed = false
             w.center()
             window = w

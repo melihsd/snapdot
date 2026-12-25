@@ -10,7 +10,7 @@ Hands-off [restic](https://restic.net) backups for macOS, with an LED dot-matrix
 - **Runs by itself.** A launchd job checks every 2 hours and backs up at most once per *n* hours, only when your server is reachable and the battery is above 20 %. Interrupted runs simply continue next time (restic deduplicates).
 - **Status at a glance.** A tiny 6 × 3 LED bar in the menu bar: it fills while a backup runs (a light sweeps across, the head LED pulses red), sits full after a backup and drains over three days, and blinks red when something failed.
 - **A proper menu.** Full LED panel with dot-matrix readout (`42%`, `7H`, `2D`, `ERR`), progress, transferred size, files, time remaining, target.
-- **Settings window.** Repository and login (passwords go to the macOS Keychain), connection test, *create repository*, folders to back up, exclude patterns, schedule and retention.
+- **Settings window.** Sidebar layout with the repository shown like an attached drive (status, snapshots, latest backup), password show and renew behind Touch ID, folders, exclude patterns, schedule and retention.
 - **Reminders.** A notification when a backup fails, and once a day when there was no backup for three days.
 - **Light on resources.** Native AppKit, ~10 MB RAM, 0 % CPU when idle, < 1 % while animating.
 - English and German UI, chosen from your system language.
@@ -47,7 +47,14 @@ The LED bar appears in the menu bar and the settings open on first start:
 
 restic encrypts everything with the repository password. **If it is lost, the backup cannot be restored.** Keep a copy in your password manager.
 
-restic-glyph protects the saved password: *Generate* is only offered while no password is saved, and a password typed over a saved one is only stored after restic confirmed that it opens the repository. A typo, a wrong password or an unreachable server keeps the saved one. To really change the password, run `restic key passwd` first, then enter the new password in the settings.
+restic-glyph manages it on the **Repository** page:
+
+- **Show** reveals the saved password after Touch ID or your Mac password (hidden again after a minute).
+- **Renew** (also behind Touch ID) runs `restic key passwd`: the repository gets a new key, your backups stay as they are, and the new password is shown once so you can store it. The new password is parked in the Keychain before anything changes and must open the repository before it replaces the old one, so no step can lock you out.
+- *Generate* is only offered while no password is saved, and a password typed over a saved one is only stored after restic confirmed that it opens the repository.
+- A forgotten password cannot be reset or recovered – that is what keeps the backups private.
+
+`restic-glyph --selftest` checks the renew flow on a throwaway local repository.
 
 ## How it works
 

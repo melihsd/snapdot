@@ -1,7 +1,42 @@
 import AppKit
+import SwiftUI
 
 // restic-glyph                    menu bar app (started by launchd)
-// restic-glyph --preview <dir>    renders the menu header in sample states (used for the README and as a self-check)
+// restic-glyph --preview <dir>    renders the menu header and settings pages (used for the README and as a self-check)
+// restic-glyph --selftest         checks the password change on a throwaway local repository
+
+if CommandLine.arguments.count >= 2 && CommandLine.arguments[1] == "--selftest" {
+    keyPrefix = "restic-glyph-selftest"       // never touches the real Keychain entries
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("restic-glyph-selftest-" + UUID().uuidString)
+    var c = Config(); c.repository = dir.path
+    var failures = 0
+    func check(_ ok: Bool, _ what: String) { print((ok ? "PASS " : "FAIL ") + what); if !ok { failures += 1 } }
+    func opens(_ pw: String) -> Bool { if case .ok = verifyRepoPassword(c, pw) { return true }; return false }
+
+    let old = "old-password-1234567", new = "new-password-abcdefg"
+    _ = Keychain.set(repoKey, old)
+    check({ if case .ok = initRepo(c) { return true }; return false }(), "create repository")
+    check(opens(old), "old password opens it")
+    check(!opens("wrong-password"), "wrong password is rejected")
+
+    check(changeRepoPassword(c, to: new) == nil, "change password")
+    check(opens(new), "new password opens it")
+    check(!opens(old), "old password no longer opens it")
+    check(Keychain.get(repoKey) == new, "Keychain holds the new password")
+    check(!Keychain.has(pendingKey), "pending entry removed")
+
+    _ = Keychain.set(repoKey, "not-the-real-one-xyz")
+    check(changeRepoPassword(c, to: "another-password-123") != nil, "refuses when the saved password is wrong")
+    check(Keychain.get(repoKey) == "not-the-real-one-xyz", "saved password untouched after refusal")
+    check(opens(new), "repository still opens with its real password")
+    check(!Keychain.has(pendingKey), "no pending entry after refusal")
+
+    // explicit cleanup: exit() does not run defer blocks
+    for k in [repoKey, restKey, pendingKey] { Keychain.delete(k) }
+    try? FileManager.default.removeItem(at: dir)
+    print(failures == 0 ? "All checks passed" : "\(failures) check(s) failed")
+    exit(failures == 0 ? 0 : 1)
+}
 
 if CommandLine.arguments.count >= 3 && CommandLine.arguments[1] == "--preview" {
     let target = Row(label: L("Target", "Ziel"), value: "nas.local:8000/user/mac")
@@ -33,6 +68,30 @@ if CommandLine.arguments.count >= 3 && CommandLine.arguments[1] == "--preview" {
             container.cacheDisplay(in: container.bounds, to: rep)
             try! rep.representation(using: .png, properties: [:])!
                 .write(to: URL(fileURLWithPath: "\(CommandLine.arguments[2])/menu-\(name)-\(look).png"))
+        }
+    }
+
+    // settings pages with sample data, rendered in an offscreen window
+    _ = NSApplication.shared
+    var sample = Config()
+    sample.repository = "rest:http://nas.local:8000/user/mac"; sample.restUser = "user"
+    sample.paths = ["~/Documents", "~/Music", "~/Pictures", "~/projects"]
+    sample.excludes = "node_modules\n.venv\n$HOME/Library/Caches\n"
+    for page in Page.allCases {
+        for (look, appearance) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
+            let vm = SettingsModel(preview: sample, status: .ok(snapshots: 42, last: Date().addingTimeInterval(-7 * 3600)))
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 860, height: 640), styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
+            w.appearance = NSAppearance(named: appearance)
+            w.contentViewController = NSHostingController(rootView: SettingsView(vm: vm, page: page))
+            w.setContentSize(NSSize(width: 860, height: 640))
+            w.orderFrontRegardless()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.6))   // let SwiftUI lay out and render
+            let v = w.contentView!
+            let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds)!
+            v.cacheDisplay(in: v.bounds, to: rep)
+            try! rep.representation(using: .png, properties: [:])!
+                .write(to: URL(fileURLWithPath: "\(CommandLine.arguments[2])/settings-\(page.rawValue)-\(look).png"))
+            w.close()
         }
     }
     exit(0)

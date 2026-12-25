@@ -5,8 +5,11 @@ let confDir = home + "/.config/restic-glyph"
 let stateDir = home + "/.local/state/restic-glyph"
 let logPath = home + "/Library/Logs/restic-glyph.log"
 let backupLabel = "io.github.melihsd.restic-glyph.backup"
-let repoKey = "restic-glyph-repo"     // Keychain service: repository password
-let restKey = "restic-glyph-rest"     // Keychain service: REST server password
+// Keychain services. The prefix is only changed by the self-test, so it never touches the real entries.
+var keyPrefix = "restic-glyph"
+var repoKey: String { keyPrefix + "-repo" }          // repository password
+var restKey: String { keyPrefix + "-rest" }          // REST server password
+var pendingKey: String { keyPrefix + "-repo-pending" } // new password while a change is in progress
 
 let isGerman = Locale.preferredLanguages.first?.hasPrefix("de") ?? false
 func L(_ en: String, _ de: String) -> String { isGerman ? de : en }
