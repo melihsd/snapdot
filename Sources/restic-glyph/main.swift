@@ -5,6 +5,12 @@ import SwiftUI
 // restic-glyph --preview <dir>    renders the menu header and settings pages (used for the README and as a self-check)
 // restic-glyph --selftest         checks the password change on a throwaway local repository
 
+// restic-glyph --check: runs the same repository check as the settings window and prints the result
+if CommandLine.arguments.count >= 2 && CommandLine.arguments[1] == "--check" {
+    print(checkRepo(Config.load()))
+    exit(0)
+}
+
 if CommandLine.arguments.count >= 2 && CommandLine.arguments[1] == "--selftest" {
     keyPrefix = "restic-glyph-selftest"       // never touches the real Keychain entries
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent("restic-glyph-selftest-" + UUID().uuidString)
@@ -92,11 +98,17 @@ if CommandLine.arguments.count >= 3 && CommandLine.arguments[1] == "--preview" {
     for page in Page.allCases {
         for (look, appearance) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
             let vm = SettingsModel(preview: sample, status: .ok(snapshots: 42, last: Date().addingTimeInterval(-7 * 3600)))
-            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 860, height: 640), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 860, height: 640), styleMask: [.borderless], backing: .buffered, defer: false)
             w.appearance = NSAppearance(named: appearance)
-            w.toolbarStyle = .unified
-            w.contentViewController = NSHostingController(rootView: SettingsView(vm: vm, page: page))
-            w.setContentSize(NSSize(width: 860, height: 640))
+            // pages alone: the full window uses toolbar and sidebar materials that offscreen capture cannot render
+            let pageView: AnyView = switch page {
+            case .repository: AnyView(RepositoryPage(vm: vm))
+            case .folders: AnyView(FoldersPage(vm: vm))
+            case .schedule: AnyView(SchedulePage(vm: vm))
+            case .search: AnyView(SearchPage(vm: vm))
+            }
+            w.contentViewController = NSHostingController(rootView: pageView.formStyle(.grouped).frame(width: 640, height: 760))
+            w.setContentSize(NSSize(width: 640, height: 760))
             w.orderFrontRegardless()
             RunLoop.main.run(until: Date().addingTimeInterval(0.6))   // let SwiftUI lay out and render
             let v = w.contentView!

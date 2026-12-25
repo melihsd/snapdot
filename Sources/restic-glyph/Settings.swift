@@ -3,7 +3,9 @@ import LocalAuthentication
 import SwiftUI
 
 final class SettingsModel: ObservableObject {
-    @Published var config = Config.load() { didSet { if config != oldValue { try? config.save() } } }
+    @Published var config = Config.load() { didSet { if persists && config != oldValue { try? config.save() } } }
+    /// false for screenshot models: their sample config must never reach the real settings files
+    private var persists = true
     @Published var restPassword = ""
     @Published var repoPassword = ""
     @Published var hasRestPassword = Keychain.has(restKey)
@@ -21,8 +23,9 @@ final class SettingsModel: ObservableObject {
     @Published var restoring: String?
 
     init() {}
-    /// Sample data for screenshots; nothing is read from or written to disk or the Keychain.
+    /// Sample data for screenshots; nothing is written to disk or the Keychain.
     init(preview: Config, status: RepoStatus) {
+        persists = false
         config = preview; self.status = status; hasRepoPassword = true; hasRestPassword = true
         previewModel = Model(mode: .idle, fill: 0.9, badge: "7H")
     }
@@ -184,11 +187,12 @@ enum Page: String, CaseIterable, Identifiable {
 struct SettingsView: View {
     @ObservedObject var vm: SettingsModel
     @State var page: Page? = .repository
+    @State private var columns: NavigationSplitViewVisibility = .all
 
     // Finder layout: sidebar with sections (the repository listed under Locations like a drive),
     // page name as window title, actions in the unified toolbar.
     var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columns) {
             List(selection: $page) {
                 Section(L("Locations", "Orte")) {
                     HStack {
@@ -228,6 +232,13 @@ struct SettingsView: View {
             .searchable(text: $vm.query, placement: .toolbar, prompt: L("Search backup", "Backup durchsuchen"))
             .onSubmit(of: .search) { page = .search; vm.search() }
             .toolbar {
+                // like Finder: brings a collapsed sidebar back (it can also be dragged closed)
+                ToolbarItem(placement: .navigation) {
+                    Button { withAnimation { columns = columns == .detailOnly ? .all : .detailOnly } } label: {
+                        Label(L("Sidebar", "Seitenleiste"), systemImage: "sidebar.left")
+                    }
+                    .help(L("Show or hide the sidebar", "Seitenleiste ein- oder ausblenden"))
+                }
                 ToolbarItemGroup(placement: .primaryAction) {
                     Button { vm.test() } label: { Label(L("Refresh", "Aktualisieren"), systemImage: "arrow.clockwise") }
                         .help(L("Check the repository again", "Repository erneut prüfen"))
@@ -351,7 +362,7 @@ struct RepositoryPage: View {
 struct DriveCard: View {
     @ObservedObject var vm: SettingsModel
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 20) {
             HStack(alignment: .top) {
                 // same LED panel as in the menu, animated at the same 3 fps
                 TimelineView(.periodic(from: .now, by: 1.0 / 3)) { ctx in
@@ -381,7 +392,7 @@ struct DriveCard: View {
                         .foregroundStyle(isError ? Color(nsColor: glyphRed) : .secondary).lineLimit(2)
                 }
             }
-            Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 3) {
+            Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 4) {
                 ForEach(rows, id: \.label) { r in
                     GridRow {
                         Text(r.label).foregroundStyle(.secondary)
@@ -391,7 +402,7 @@ struct DriveCard: View {
             }
             .font(.system(size: 11))
         }
-        .padding(.vertical, 8)
+        .padding(.vertical, 12)
     }
 
     var isError: Bool { if case .error = vm.status { return true }; return false }
