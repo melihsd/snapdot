@@ -37,8 +37,9 @@ private func plist(_ job: String, _ args: [String], _ extra: String) -> String {
 func installAgents() -> Int32 {
     let dir = installDir()
     // inside Snapdot.app the runner lives in Contents/Resources, otherwise next to the binary
-    let runner = [dir + "/../Resources/snapdot-backup", dir + "/snapdot-backup"]
-        .map { ($0 as NSString).standardizingPath }.first { FileManager.default.isExecutableFile(atPath: $0) }
+    // built by string, not standardizingPath: that would resolve Homebrew's stable opt link to the versioned Cellar path
+    let bundled = dir.hasSuffix("/Contents/MacOS") ? String(dir.dropLast("MacOS".count)) + "Resources/snapdot-backup" : nil
+    let runner = [bundled, dir + "/snapdot-backup"].compactMap { $0 }.first { FileManager.default.isExecutableFile(atPath: $0) }
     guard let runner else { print("snapdot-backup not found next to snapdot in \(dir)"); return 1 }
     try? FileManager.default.createDirectory(atPath: agentsDir, withIntermediateDirectories: true)
     try? FileManager.default.createDirectory(atPath: confDir, withIntermediateDirectories: true)

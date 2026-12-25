@@ -203,18 +203,7 @@ struct SettingsView: View {
                         }
                         .tag("mirror:" + mirror.id)
                     }
-                } header: {
-                    HStack {
-                        Text(L("Locations", "Orte"))
-                        Spacer()
-                        // like the + in section headers elsewhere on the Mac
-                        Button { let m = Mirror(); vm.config.mirrors.append(m); vm.selection = "mirror:" + m.id } label: {
-                            Image(systemName: "plus")
-                        }
-                        .buttonStyle(.borderless)
-                        .help(L("Add mirror", "Spiegel hinzufügen"))
-                    }
-                }
+                } header: { Text(L("Locations", "Orte")) }
                 Section(L("Backup", "Backup")) {
                     Label(Page.folders.title, systemImage: Page.folders.icon).tag(Page.folders.rawValue)
                     Label(Page.schedule.title, systemImage: Page.schedule.icon).tag(Page.schedule.rawValue)
@@ -263,7 +252,11 @@ struct SettingsView: View {
                     Button { vm.test() } label: { Label(L("Refresh", "Aktualisieren"), systemImage: "arrow.clockwise") }
                         .help(L("Check the repository again", "Repository erneut prüfen"))
                         .disabled(vm.status == .checking || !vm.config.isSetUp)
-                    Button { triggerBackup() } label: { Label(L("Back up now", "Jetzt sichern"), systemImage: "externaldrive.badge.plus") }
+                    Button { let m = Mirror(); vm.config.mirrors.append(m); vm.selection = "mirror:" + m.id } label: {
+                        Label(L("Add mirror", "Spiegel hinzufügen"), systemImage: "externaldrive.badge.plus")
+                    }
+                    .help(L("Add a mirror: a further server that gets a copy of every backup", "Spiegel hinzufügen: ein weiterer Server, der von jedem Backup eine Kopie bekommt"))
+                    Button { triggerBackup() } label: { Label(L("Back up now", "Jetzt sichern"), systemImage: "play.circle") }
                         .help(L("Start a backup now", "Jetzt ein Backup starten"))
                         .disabled(!vm.config.isSetUp || vm.backupRunning)
                 }
