@@ -5,7 +5,7 @@ let confDir = home + "/.config/snapdot"
 let stateDir = home + "/.local/state/snapdot"
 let logPath = home + "/Library/Logs/snapdot.log"
 let backupLabel = "io.github.melihsd.snapdot.backup"
-let appVersion = "0.6.2"
+let appVersion = "0.6.3"
 let projectURL = URL(string: "https://github.com/melihsd/snapdot")!
 // Keychain services. The prefix is only changed by the self-test, so it never touches the real entries.
 var keyPrefix = "snapdot"
@@ -19,6 +19,7 @@ func L(_ en: String, _ de: String) -> String { isGerman ? de : en }
 /// Settings shared with the backup script: config.env (sourced by zsh), paths, excludes.
 struct Config: Equatable {
     var repository = "", restUser = ""
+    var name = ""                  // display name of the server, e.g. "Home server"; empty = show the address
     var alternates: [String] = []   // other addresses of the same repository, tried in order after `repository`
     var minHours = 20, keepDaily = 7, keepWeekly = 4, keepMonthly = 12
     var icloudDownload = true   // download iCloud files that exist only in the cloud before backing them up
@@ -35,6 +36,7 @@ struct Config: Equatable {
         c.repository = env["RESTIC_REPOSITORY"] ?? ""
         c.alternates = (env["RESTIC_REPOSITORY_ALTERNATES"] ?? "").split(separator: "|").map(String.init).filter { !$0.isEmpty }
         c.restUser = env["RESTIC_REST_USERNAME"] ?? ""
+        c.name = env["SERVER_NAME"] ?? ""
         c.minHours = Int(env["MIN_HOURS"] ?? "") ?? c.minHours
         c.keepDaily = Int(env["KEEP_DAILY"] ?? "") ?? c.keepDaily
         c.keepWeekly = Int(env["KEEP_WEEKLY"] ?? "") ?? c.keepWeekly
@@ -59,6 +61,7 @@ struct Config: Equatable {
         RESTIC_REPOSITORY=\(shellQuote(repository))
         RESTIC_REPOSITORY_ALTERNATES=\(shellQuote(alternates.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: "|")))
         RESTIC_REST_USERNAME=\(shellQuote(restUser))
+        SERVER_NAME=\(shellQuote(name))
         MIN_HOURS=\(minHours)
         KEEP_DAILY=\(keepDaily)
         KEEP_WEEKLY=\(keepWeekly)
@@ -78,6 +81,8 @@ struct Config: Equatable {
     }
 
     /// Repository location for display, without credentials.
+    var displayName: String { name.trimmingCharacters(in: .whitespaces).isEmpty ? target : name }
+
     var target: String {
         guard !repository.isEmpty else { return "–" }
         let raw = repository.hasPrefix("rest:") ? String(repository.dropFirst(5)) : repository

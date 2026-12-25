@@ -38,8 +38,10 @@ func drawBar(_ m: Model, t: Double, fg: NSColor) {
             if (m.fill ?? 0) < 1.0 / 3 && Double(c) < lit { color = ledRed }
             if (m.fill ?? 0) == 0 && c == 0 { color = ledRed; alpha = 1 }
         }
-        color.withAlphaComponent(alpha).setFill()
         for r in 0..<barRows {
+            // while a backup runs, the top-right LED shows the route: blue = home network, orange = remote
+            if m.mode == .running, let route = m.route, c == barCols - 1, r == barRows - 1 { routeColor(route).setFill() }
+            else { color.withAlphaComponent(alpha).setFill() }
             NSBezierPath(ovalIn: NSRect(x: CGFloat(c) * (barDot + barGap), y: CGFloat(r) * (barDot + barGap), width: barDot, height: barDot)).fill()
         }
     }
@@ -110,6 +112,8 @@ func drawPanel(_ m: Model, t: Double, fg: NSColor, origin: NSPoint) {
                     if Double(c) < lit { color = warn ? ledRed : fg; alpha = 0.9 }
                 }
             }
+            // the top-right dot of the panel shows the route while a backup runs
+            if m.mode == .running, let route = m.route, r == 0, c == pCols - 1 { color = routeColor(route); alpha = 1 }
             color.withAlphaComponent(alpha).setFill()
             NSBezierPath(ovalIn: NSRect(x: origin.x + CGFloat(c) * (pDot + pGap), y: origin.y + CGFloat(r) * (pDot + pGap), width: pDot, height: pDot)).fill()
         }
@@ -120,3 +124,6 @@ func drawPanel(_ m: Model, t: Double, fg: NSColor, origin: NSPoint) {
 func panelImage(_ m: Model, t: Double) -> NSImage {
     NSImage(size: panelSize, flipped: true) { _ in drawPanel(m, t: t, fg: .labelColor, origin: .zero); return true }
 }
+
+/// Blue for the home network, orange for anything remote (internet, Tailscale).
+func routeColor(_ repo: String) -> NSColor { routeLabel(repo) == "LAN" ? .systemBlue : .systemOrange }

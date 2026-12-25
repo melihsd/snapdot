@@ -43,7 +43,8 @@ final class HeaderView: NSView {
         let labelWidth = model.rows.map { ($0.label as NSString).size(withAttributes: labelAttrs).width }.max() ?? 0
         for row in model.rows {
             draw(row.label, NSRect(x: pad, y: y, width: labelWidth, height: rowHeight), labelAttrs)
-            draw(row.value, NSRect(x: pad + labelWidth + 14, y: y, width: textWidth - labelWidth - 14, height: rowHeight), valueAttrs)
+            var attrs = valueAttrs; if let tint = row.tint { attrs[.foregroundColor] = tint }
+            draw(row.value, NSRect(x: pad + labelWidth + 14, y: y, width: textWidth - labelWidth - 14, height: rowHeight), attrs)
             y += rowHeight
         }
     }

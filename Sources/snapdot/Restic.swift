@@ -287,8 +287,21 @@ func reachable(_ repo: String, timeout: Double = 3) -> Bool {
     var req = URLRequest(url: base, timeoutInterval: timeout); req.httpMethod = "HEAD"
     let done = DispatchSemaphore(value: 0)
     var ok = false
-    URLSession.shared.dataTask(with: req) { _, resp, _ in ok = resp != nil; done.signal() }.resume()
+    var reason = "no reply within \(Int(timeout)) s"
+    URLSession.shared.dataTask(with: req) { _, resp, err in
+        ok = resp != nil
+        if let err { reason = err.localizedDescription }
+        done.signal()
+    }.resume()
     _ = done.wait(timeout: .now() + timeout + 1)
+    if !ok {   // why an address failed, for troubleshooting
+        let line = "\(ISO8601DateFormatter().string(from: Date())) \(base.absoluteString) does not answer: \(reason)\n"
+        let file = stateDir + "/reachability.log"
+        // starts over at ~100 KB so it never grows without bound
+        let size = (try? FileManager.default.attributesOfItem(atPath: file)[.size] as? Int) ?? 0
+        if size < 100_000, let h = FileHandle(forWritingAtPath: file) { h.seekToEndOfFile(); h.write(Data(line.utf8)); try? h.close() }
+        else { try? line.write(toFile: file, atomically: true, encoding: .utf8) }
+    }
     return ok
 }
 

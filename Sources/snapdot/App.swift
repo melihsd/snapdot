@@ -17,6 +17,19 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     lazy var backupItem = menuItem(L("Back up now", "Jetzt sichern"), "arrow.clockwise", #selector(backupNow), self)
 
     func applicationDidFinishLaunching(_ n: Notification) {
+        // a menu bar app has no visible menu bar, but ⌘C/⌘V/⌘X/⌘A/⌘Z in text fields only work through an Edit menu
+        let edit = NSMenu(title: "Edit")
+        edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
+        edit.addItem(.separator())
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        let editItem = NSMenuItem(); editItem.submenu = edit
+        let main = NSMenu(); main.addItem(NSMenuItem()); main.addItem(editItem)
+        NSApp.mainMenu = main
+
         let menu = NSMenu(); menu.delegate = self; menu.autoenablesItems = false
         let headerItem = NSMenuItem(); headerItem.view = header
         menu.addItem(headerItem)

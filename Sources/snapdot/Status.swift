@@ -1,6 +1,6 @@
-import Foundation
+import AppKit
 
-struct Row: Equatable { var label: String, value: String }
+struct Row: Equatable { var label: String, value: String; var tint: NSColor? = nil }
 
 /// What the menu bar and the menu show, derived from the files the backup script writes.
 struct Model: Equatable {
@@ -10,6 +10,7 @@ struct Model: Equatable {
     var title = "", subtitle = ""
     var rows: [Row] = []
     var badge = "--"               // dot-matrix text in the menu panel
+    var route: String?             // address the last run used
 }
 
 func mtime(_ path: String) -> Double? {
@@ -97,7 +98,8 @@ func readModel(_ config: Config, now: Double = Date().timeIntervalSince1970) -> 
     if config.isSetUp {
         // the address the last run used (with several addresses: LAN, Tailscale or Internet)
         let route = read(stateDir + "/route").trimmingCharacters(in: .whitespacesAndNewlines)
-        m.rows.append(route.isEmpty ? Row(label: L("Target", "Ziel"), value: config.target) : Row(label: L("Via", "Über"), value: routeText(route)))
+        if route.isEmpty { m.rows.append(Row(label: L("Target", "Ziel"), value: config.displayName)) }
+        else { m.route = route; m.rows.append(Row(label: L("Via", "Über"), value: routeText(route), tint: routeColor(route))) }
     }
     return m
 }

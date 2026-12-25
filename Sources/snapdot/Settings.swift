@@ -178,7 +178,7 @@ struct SettingsView: View {
             List(selection: $vm.page) {
                 Section(L("Locations", "Orte")) {
                     HStack {
-                        Label(vm.config.isSetUp ? driveName : L("Repository", "Repository"), systemImage: "externaldrive.fill")
+                        Label(vm.config.isSetUp ? (vm.config.name.isEmpty ? driveName : vm.config.name) : L("Repository", "Repository"), systemImage: "externaldrive.fill")
                         Spacer()
                         // where Finder shows the eject button: the live LED status
                         TimelineView(.periodic(from: .now, by: 1.0 / 3)) { ctx in
@@ -382,8 +382,14 @@ struct DriveCard: View {
                 }
                 .frame(width: 34, height: 30)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(vm.config.isSetUp ? vm.config.target : L("No repository connected", "Kein Repository verbunden"))
-                        .font(.system(size: 13, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+                    if vm.config.isSetUp {
+                        // looks like a title, click to rename; empty shows the address
+                        TextField("", text: $vm.config.name, prompt: Text(vm.config.target))
+                            .textFieldStyle(.plain).font(.system(size: 13, weight: .semibold))
+                            .help(L("Click to give the server a name", "Klicken, um dem Server einen Namen zu geben"))
+                    } else {
+                        Text(L("No repository connected", "Kein Repository verbunden")).font(.system(size: 13, weight: .semibold))
+                    }
                     Text(statusText).font(.system(size: 11))
                         .foregroundStyle(isError ? Color(nsColor: ledRed) : .secondary).lineLimit(2)
                 }
@@ -393,6 +399,7 @@ struct DriveCard: View {
                     GridRow {
                         Text(r.label).foregroundStyle(.secondary)
                         Text(r.value).monospacedDigit().lineLimit(1).truncationMode(.middle)
+                            .foregroundStyle(r.tint.map { Color(nsColor: $0) } ?? .primary)
                     }
                 }
             }
@@ -409,7 +416,7 @@ struct DriveCard: View {
             r.append(Row(label: L("Snapshots", "Stände"), value: "\(n)"))
             if let last { r.append(Row(label: L("Latest", "Neuester"), value: ago(Date().timeIntervalSince(last)))) }
         }
-        if let route = vm.route, !vm.config.alternates.isEmpty { r.append(Row(label: L("Via", "Über"), value: routeText(route))) }
+        if let route = vm.route { r.append(Row(label: L("Via", "Über"), value: routeText(route), tint: routeColor(route))) }
         r.append(Row(label: L("Backend", "Backend"), value: backend))
         r.append(Row(label: L("Encryption", "Verschlüsselung"), value: L("AES-256 (restic)", "AES-256 (restic)")))
         if !vm.config.restUser.isEmpty { r.append(Row(label: L("Server user", "Server-Benutzer"), value: vm.config.restUser)) }
@@ -864,6 +871,15 @@ final class SettingsWindow {
             w.isReleasedWhenClosed = false
             w.center()
             window = w
+            // a click anywhere that is not a text field ends editing, like in Finder or System Settings
+            NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { e in
+                if e.window === w, let content = w.contentView,
+                   let hit = content.hitTest(content.convert(e.locationInWindow, from: nil)),
+                   !(hit is NSTextField || hit is NSTextView) {
+                    w.makeFirstResponder(nil)
+                }
+                return e
+            }
         }
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
@@ -880,6 +896,7 @@ struct AddressRow: View {
     var primary: String? = nil   // set for further addresses: they must reach the same repository path
     var active = false           // this is the address Snapdot uses right now
     @State private var answers: Bool?
+    @FocusState private var focused: Bool
 
     var body: some View {
         let trimmed = repo.trimmingCharacters(in: .whitespaces)
@@ -887,10 +904,14 @@ struct AddressRow: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
                 TextField(label, text: $repo, prompt: Text(verbatim: prompt))
+                    .focused($focused)
+                    // a pasted address is complete: end editing so it is checked right away
+                    .onChange(of: repo) { old, new in if new.count - old.count > 3 { focused = false } }
                 if !trimmed.isEmpty {
                     Text(routeLabel(trimmed)).font(.system(size: 10, weight: .semibold))
                         .padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(Capsule().fill(Color.secondary.opacity(0.15))).foregroundStyle(.secondary)
+                        .background(Capsule().fill(Color(nsColor: routeColor(trimmed)).opacity(0.18)))
+                        .foregroundStyle(Color(nsColor: routeColor(trimmed)))
                     if active {
                         Text(L("in use", "aktiv")).font(.system(size: 10, weight: .semibold))
                             .padding(.horizontal, 6).padding(.vertical, 2)
@@ -941,16 +962,22 @@ struct PasswordField: View {
     let prompt: String
     var secure = true
     let onSave: () -> Void
+    @FocusState private var focused: Bool
 
     var body: some View {
         HStack {
-            if secure { SecureField(label, text: $text, prompt: Text(prompt)) }
-            else { TextField(label, text: $text, prompt: Text(prompt)).font(.system(.body, design: .monospaced)) }
-            if !text.isEmpty {
-                Button(L("Discard", "Verwerfen")) { text = ""; NSApp.keyWindow?.makeFirstResponder(nil) }
-                Button(L("Save", "Speichern")) { NSApp.keyWindow?.makeFirstResponder(nil); onSave() }
+            Group {
+                if secure { SecureField(label, text: $text, prompt: Text(prompt)) }
+                else { TextField(label, text: $text, prompt: Text(prompt)).font(.system(.body, design: .monospaced)) }
+            }
+            .focused($focused)
+            // shown while editing; Save only becomes active once something was typed
+            if focused || !text.isEmpty {
+                Button(L("Discard", "Verwerfen")) { text = ""; focused = false; NSApp.keyWindow?.makeFirstResponder(nil) }
+                Button(L("Save", "Speichern")) { focused = false; NSApp.keyWindow?.makeFirstResponder(nil); onSave() }
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
+                    .disabled(text.isEmpty)
             }
         }
     }
