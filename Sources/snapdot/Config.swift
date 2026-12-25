@@ -1,12 +1,14 @@
 import Foundation
 
 let home = NSHomeDirectory()
-let confDir = home + "/.config/restic-glyph"
-let stateDir = home + "/.local/state/restic-glyph"
-let logPath = home + "/Library/Logs/restic-glyph.log"
-let backupLabel = "io.github.melihsd.restic-glyph.backup"
+let confDir = home + "/.config/snapdot"
+let stateDir = home + "/.local/state/snapdot"
+let logPath = home + "/Library/Logs/snapdot.log"
+let backupLabel = "io.github.melihsd.snapdot.backup"
+let appVersion = "0.1.0"
+let projectURL = URL(string: "https://github.com/melihsd/snapdot")!
 // Keychain services. The prefix is only changed by the self-test, so it never touches the real entries.
-var keyPrefix = "restic-glyph"
+var keyPrefix = "snapdot"
 var repoKey: String { keyPrefix + "-repo" }          // repository password
 var restKey: String { keyPrefix + "-rest" }          // REST server password
 var pendingKey: String { keyPrefix + "-repo-pending" } // new password while a change is in progress
@@ -41,7 +43,7 @@ struct Config: Equatable {
     func save() throws {
         try FileManager.default.createDirectory(atPath: confDir, withIntermediateDirectories: true)
         let env = """
-        # Written by restic-glyph. Sourced by restic-glyph-backup.
+        # Written by snapdot. Sourced by snapdot-backup.
         RESTIC_REPOSITORY=\(shellQuote(repository))
         RESTIC_REST_USERNAME=\(shellQuote(restUser))
         MIN_HOURS=\(minHours)

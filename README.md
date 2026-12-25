@@ -1,6 +1,10 @@
-# restic-glyph
+# Snapdot
 
 Hands-off [restic](https://restic.net) backups for macOS, with an LED dot-matrix status in the menu bar.
+
+**[Website](https://melihsd.github.io/snapdot/)** · **[Download](https://github.com/melihsd/snapdot/releases/latest)** · **[Install](#install)** · [restic](https://restic.net)
+
+![macOS 14+](https://img.shields.io/badge/macOS-14%2B-111?logo=apple) ![License: MIT](https://img.shields.io/badge/license-MIT-111) ![Built on restic](https://img.shields.io/badge/built%20on-restic-d71921)
 
 <p>
   <img src="docs/menu-running-dark.png" width="300" alt="Menu while a backup runs">
@@ -11,7 +15,7 @@ Hands-off [restic](https://restic.net) backups for macOS, with an LED dot-matrix
 - **Status at a glance.** A tiny 6 × 3 LED bar in the menu bar: it fills while a backup runs (a light sweeps across, the head LED pulses red), sits full after a backup and drains over three days, and blinks red when something failed.
 - **A proper menu.** Full LED panel with dot-matrix readout (`42%`, `7H`, `2D`, `ERR`), progress, transferred size, files, time remaining, target.
 - **Settings window in Finder style.** The repository is listed under *Locations* like an attached drive, with the live LED status where Finder shows the eject button; status, snapshots and latest backup in the same LED look as the menu; password show and renew behind Touch ID; folders, exclude patterns, schedule and retention.
-- **Search and restore.** The search field in the toolbar finds files in your latest backup; restore a file with one click (or double-click) into `Downloads/Restored (restic-glyph)` and it opens in Finder.
+- **Search and restore.** The search field in the toolbar finds files in your latest backup; restore a file with one click (or double-click) into `Downloads/Restored (Snapdot)` and it opens in Finder.
 - **Reminders.** A notification when a backup fails, and once a day when there was no backup for three days.
 - **Light on resources.** Native AppKit, ~10 MB RAM, 0 % CPU when idle, < 1 % while animating.
 - English and German UI, chosen from your system language.
@@ -31,8 +35,8 @@ Hands-off [restic](https://restic.net) backups for macOS, with an LED dot-matrix
 ## Install
 
 ```sh
-git clone https://github.com/melihsd/restic-glyph.git
-cd restic-glyph
+git clone https://github.com/melihsd/snapdot.git
+cd snapdot
 ./scripts/install.sh
 ```
 
@@ -48,25 +52,25 @@ The LED bar appears in the menu bar and the settings open on first start:
 
 restic encrypts everything with the repository password. **If it is lost, the backup cannot be restored.** Keep a copy in your password manager.
 
-restic-glyph manages it on the **Repository** page:
+Snapdot manages it on the **Repository** page:
 
 - **Show** reveals the saved password after Touch ID or your Mac password (hidden again after a minute).
 - **Renew** (also behind Touch ID) runs `restic key passwd`: the repository gets a new key, your backups stay as they are, and the new password is shown once so you can store it. The new password is parked in the Keychain before anything changes and must open the repository before it replaces the old one, so no step can lock you out.
 - *Generate* is only offered while no password is saved, and a password typed over a saved one is only stored after restic confirmed that it opens the repository.
 - A forgotten password cannot be reset or recovered – that is what keeps the backups private.
 
-`restic-glyph --selftest` checks password renew, search and restore on a throwaway local repository.
+`snapdot --selftest` checks password renew, search and restore on a throwaway local repository.
 
 ## How it works
 
 | What | Where |
 |---|---|
-| Menu bar app | `~/.local/bin/restic-glyph` (launch agent `io.github.melihsd.restic-glyph.menubar`) |
-| Backup runner | `~/.local/bin/restic-glyph-backup` (launch agent `io.github.melihsd.restic-glyph.backup`, every 2 h) |
-| Settings | `~/.config/restic-glyph/config.env`, `paths`, `excludes` – plain files, editable by hand |
-| Passwords | Keychain items `restic-glyph-repo` and `restic-glyph-rest` |
-| State | `~/.local/state/restic-glyph/` (`status`, `progress`, `last-backup`) |
-| Log | `~/Library/Logs/restic-glyph.log` (*Open log* in the menu) |
+| Menu bar app | `~/.local/bin/snapdot` (launch agent `io.github.melihsd.snapdot.menubar`) |
+| Backup runner | `~/.local/bin/snapdot-backup` (launch agent `io.github.melihsd.snapdot.backup`, every 2 h) |
+| Settings | `~/.config/snapdot/config.env`, `paths`, `excludes` – plain files, editable by hand |
+| Passwords | Keychain items `snapdot-repo` and `snapdot-rest` |
+| State | `~/.local/state/snapdot/` (`status`, `progress`, `last-backup`) |
+| Log | `~/Library/Logs/snapdot.log` (*Open log* in the menu) |
 
 Each run calls `restic backup --exclude-caches` with your folders and excludes, keeps the Mac awake with `caffeinate`, and once a week runs `restic forget --prune` with your retention settings (default 7 daily, 4 weekly, 12 monthly).
 

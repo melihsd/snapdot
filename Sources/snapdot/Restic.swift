@@ -56,7 +56,7 @@ func changeRepoPassword(_ c: Config, to new: String) -> String? {
     guard Keychain.set(pendingKey, new) else { return L("Could not write to the Keychain", "Schlüsselbund konnte nicht geschrieben werden") }
 
     // restic reads the new password from a file; it lives in a private temp folder only while restic runs
-    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("restic-glyph-" + UUID().uuidString)
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("snapdot-" + UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: dir) }
     let file = dir.appendingPathComponent("new-password")
     do {
@@ -194,8 +194,8 @@ func findFiles(_ c: Config, _ query: String) -> Result<[FoundFile], ResticError>
 
 struct ResticError: Error { var message: String; init(_ m: String) { message = m } }
 
-/// Restores one file into ~/Downloads/Restored (restic-glyph)/<timestamp>/ and returns the restored file.
-func restoreFile(_ c: Config, _ f: FoundFile, into base: String = home + "/Downloads/Restored (restic-glyph)") -> Result<URL, ResticError> {
+/// Restores one file into ~/Downloads/Restored (Snapdot)/<timestamp>/ and returns the restored file.
+func restoreFile(_ c: Config, _ f: FoundFile, into base: String = home + "/Downloads/Restored (Snapdot)") -> Result<URL, ResticError> {
     guard let bin = resticBin else { return .failure(ResticError(L("restic not found", "restic nicht gefunden"))) }
     let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
     let target = URL(fileURLWithPath: base + "/" + stamp)

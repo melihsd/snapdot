@@ -24,6 +24,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(backupItem)
         menu.addItem(menuItem(L("Settings …", "Einstellungen …"), "gearshape", #selector(openSettings), self, key: ","))
         menu.addItem(menuItem(L("Open log", "Protokoll öffnen"), "doc.text.magnifyingglass", #selector(openLog), self))
+        menu.addItem(menuItem(L("Snapdot on GitHub", "Snapdot auf GitHub"), "arrow.up.right.square", #selector(openProject), self))
         menu.addItem(.separator())
         menu.addItem(menuItem(L("Quit", "Beenden"), "power", #selector(quit), self, key: "q"))
         item.menu = menu
@@ -62,6 +63,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func backupNow() { triggerBackup() }
     @objc func openSettings() { settings.show() }
     @objc func openLog() { runDetached("/usr/bin/open", ["-a", "Console", logPath]) }
+    @objc func openProject() { NSWorkspace.shared.open(projectURL) }
     @objc func quit() { NSApp.terminate(nil) }
 
     // at most one reminder a day once there was no successful backup for 3 days
@@ -71,6 +73,6 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         FileManager.default.createFile(atPath: stateDir + "/reminded", contents: nil)
         let days = Int((now - last) / 86400)
         let text = L("No backup for \(days) days.", "Seit \(days) Tagen kein Backup.")
-        runDetached("/usr/bin/osascript", ["-e", "display notification \"\(text)\" with title \"restic-glyph\" sound name \"Basso\""])
+        runDetached("/usr/bin/osascript", ["-e", "display notification \"\(text)\" with title \"Snapdot\" sound name \"Basso\""])
     }
 }

@@ -216,6 +216,14 @@ struct SettingsView: View {
                 }
             }
             .listStyle(.sidebar)
+            .safeAreaInset(edge: .bottom) {
+                HStack {
+                    Link(destination: projectURL) { Label(L("Snapdot on GitHub", "Snapdot auf GitHub"), systemImage: "arrow.up.right.square") }
+                    Spacer()
+                    Text("v\(appVersion)").foregroundStyle(.tertiary)
+                }
+                .font(.system(size: 11)).padding(.horizontal, 14).padding(.vertical, 10)
+            }
             .navigationSplitViewColumnWidth(min: 190, ideal: 210, max: 260)
         } detail: {
             let p = page ?? .repository
@@ -389,7 +397,7 @@ struct DriveCard: View {
                     Text(vm.config.isSetUp ? vm.config.target : L("No repository connected", "Kein Repository verbunden"))
                         .font(.system(size: 13, weight: .semibold)).lineLimit(1).truncationMode(.middle)
                     Text(statusText).font(.system(size: 11))
-                        .foregroundStyle(isError ? Color(nsColor: glyphRed) : .secondary).lineLimit(2)
+                        .foregroundStyle(isError ? Color(nsColor: ledRed) : .secondary).lineLimit(2)
                 }
             }
             Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 4) {
@@ -449,7 +457,7 @@ struct StatusIcon: View {
         case .checking: ProgressView().controlSize(.small)
         case .ok: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
         case .missing: Image(systemName: "questionmark.circle.fill").foregroundStyle(.orange)
-        case .error: Image(systemName: "xmark.octagon.fill").foregroundStyle(Color(nsColor: glyphRed))
+        case .error: Image(systemName: "xmark.octagon.fill").foregroundStyle(Color(nsColor: ledRed))
         case .unknown: Image(systemName: "circle.dashed").foregroundStyle(.secondary)
         }
     }
@@ -493,7 +501,7 @@ struct RenewPasswordSheet: View {
                     Label(L("Wait until the running backup has finished.", "Warte, bis das laufende Backup fertig ist."), systemImage: "hourglass").foregroundStyle(.orange)
                 }
                 if let err = vm.changeError {
-                    Label(err, systemImage: "xmark.octagon.fill").foregroundStyle(Color(nsColor: glyphRed)).fixedSize(horizontal: false, vertical: true)
+                    Label(err, systemImage: "xmark.octagon.fill").foregroundStyle(Color(nsColor: ledRed)).fixedSize(horizontal: false, vertical: true)
                 }
                 HStack {
                     if vm.changing { ProgressView().controlSize(.small); Text(L("Renewing …", "Wird erneuert …")).foregroundStyle(.secondary) }
@@ -558,9 +566,9 @@ struct SearchPage: View {
                     if let id = ids.first, let f = vm.results.first(where: { $0.id == id }) { vm.restore(f) }
                 }
                 HStack {
-                    Text(L("\(vm.results.count) files · restored files go to Downloads › Restored (restic-glyph)", "\(vm.results.count) Dateien · Wiederhergestelltes landet in Downloads › Restored (restic-glyph)"))
+                    Text(L("\(vm.results.count) files · restored files go to Downloads › Restored (Snapdot)", "\(vm.results.count) Dateien · Wiederhergestelltes landet in Downloads › Restored (Snapdot)"))
                     Spacer()
-                    if let err = vm.searchError { Text(err).foregroundStyle(Color(nsColor: glyphRed)).lineLimit(1) }
+                    if let err = vm.searchError { Text(err).foregroundStyle(Color(nsColor: ledRed)).lineLimit(1) }
                 }
                 .font(.system(size: 11)).foregroundStyle(.secondary).padding(.horizontal, 12).padding(.vertical, 6)
             }
@@ -627,7 +635,7 @@ final class SettingsWindow {
     func show() {
         if window == nil {
             let w = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(vm: SettingsModel())))
-            w.title = L("restic-glyph Settings", "restic-glyph Einstellungen")
+            w.title = L("Snapdot Settings", "Snapdot Einstellungen")
             w.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
             w.toolbarStyle = .unified   // Finder: title and toolbar in one row
             w.setContentSize(NSSize(width: 860, height: 640))

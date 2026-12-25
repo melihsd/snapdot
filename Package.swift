@@ -2,9 +2,9 @@
 import PackageDescription
 
 let package = Package(
-    name: "restic-glyph",
+    name: "snapdot",
     platforms: [.macOS(.v14)],
     targets: [
-        .executableTarget(name: "restic-glyph", path: "Sources/restic-glyph")
+        .executableTarget(name: "snapdot", path: "Sources/snapdot")
     ]
 )

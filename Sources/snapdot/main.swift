@@ -1,19 +1,19 @@
 import AppKit
 import SwiftUI
 
-// restic-glyph                    menu bar app (started by launchd)
-// restic-glyph --preview <dir>    renders the menu header and settings pages (used for the README and as a self-check)
-// restic-glyph --selftest         checks the password change on a throwaway local repository
+// snapdot                    menu bar app (started by launchd)
+// snapdot --preview <dir>    renders the menu header and settings pages (used for the README and as a self-check)
+// snapdot --selftest         checks the password change on a throwaway local repository
 
-// restic-glyph --check: runs the same repository check as the settings window and prints the result
+// snapdot --check: runs the same repository check as the settings window and prints the result
 if CommandLine.arguments.count >= 2 && CommandLine.arguments[1] == "--check" {
     print(checkRepo(Config.load()))
     exit(0)
 }
 
 if CommandLine.arguments.count >= 2 && CommandLine.arguments[1] == "--selftest" {
-    keyPrefix = "restic-glyph-selftest"       // never touches the real Keychain entries
-    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("restic-glyph-selftest-" + UUID().uuidString)
+    keyPrefix = "snapdot-selftest"       // never touches the real Keychain entries
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("snapdot-selftest-" + UUID().uuidString)
     var c = Config(); c.repository = dir.path
     var failures = 0
     func check(_ ok: Bool, _ what: String) { print((ok ? "PASS " : "FAIL ") + what); if !ok { failures += 1 } }
@@ -40,13 +40,13 @@ if CommandLine.arguments.count >= 2 && CommandLine.arguments[1] == "--selftest" 
     // search and restore
     _ = Keychain.set(repoKey, new)   // the refusal checks above left a wrong one in place
     let src = dir.appendingPathComponent("src"); try? FileManager.default.createDirectory(at: src, withIntermediateDirectories: true)
-    let original = src.appendingPathComponent("Hello-Glyph.txt"); try? "restic-glyph selftest".write(to: original, atomically: true, encoding: .utf8)
+    let original = src.appendingPathComponent("Hello-Snapdot.txt"); try? "snapdot selftest".write(to: original, atomically: true, encoding: .utf8)
     _ = runSync(resticBin!, ["backup", src.path], env: resticEnv(c), timeout: 60)
-    let found = (try? findFiles(c, "hello-glyph").get()) ?? []
-    check(found.count == 1 && found.first?.name == "Hello-Glyph.txt", "search finds the file (case-insensitive)")
+    let found = (try? findFiles(c, "hello-snapdot").get()) ?? []
+    check(found.count == 1 && found.first?.name == "Hello-Snapdot.txt", "search finds the file (case-insensitive)")
     check(((try? findFiles(c, "does-not-exist").get()) ?? [FoundFile(path: "", size: 0, modified: nil, snapshot: "")]).isEmpty, "search for a missing name finds nothing")
     if let f = found.first, case .success(let url) = restoreFile(c, f, into: dir.appendingPathComponent("restored").path) {
-        check((try? String(contentsOf: url, encoding: .utf8)) == "restic-glyph selftest", "restore brings back the same content")
+        check((try? String(contentsOf: url, encoding: .utf8)) == "snapdot selftest", "restore brings back the same content")
     } else { check(false, "restore brings back the same content") }
 
     // explicit cleanup: exit() does not run defer blocks

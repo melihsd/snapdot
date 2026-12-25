@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Snapdot</title>
+<meta name="description" content="Hands-off restic backups for macOS with an LED dot-matrix status in the menu bar.">
+<style>
+  :root {
+    --bg: #f5f5f4; --fg: #111; --muted: #6b6b6b; --card: #fff; --line: #e4e4e2;
+    --dot-off: rgba(0,0,0,.08); --dot-on: #111; --red: #d71921;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0b0b0b; --fg: #f2f2f2; --muted: #9a9a9a; --card: #161616; --line: #262626;
+      --dot-off: rgba(255,255,255,.09); --dot-on: #f2f2f2;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0b0b0b; --fg: #f2f2f2; --muted: #9a9a9a; --card: #161616; --line: #262626;
+    --dot-off: rgba(255,255,255,.09); --dot-on: #f2f2f2;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 16px/1.55 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif;
+  }
+  a { color: inherit; }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 0 16px; }
+  header.top { display: flex; align-items: center; justify-content: space-between; padding: 20px 0; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; text-decoration: none; }
+  .brand canvas { width: 21px; height: 10px; }
+  nav a { color: var(--muted); text-decoration: none; margin-left: 18px; font-size: 14px; }
+  nav a:hover { color: var(--fg); }
+
+  .hero { padding: 56px 0 40px; display: grid; gap: 40px; grid-template-columns: 1.1fr 1fr; align-items: center; }
+  @media (max-width: 820px) { .hero { grid-template-columns: 1fr; padding-top: 24px; } }
+  h1 { font-size: clamp(34px, 6vw, 54px); line-height: 1.05; letter-spacing: -.02em; margin: 0 0 16px; }
+  .lead { color: var(--muted); font-size: 18px; margin: 0 0 28px; max-width: 34em; }
+  .cta { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+  .btn {
+    display: inline-flex; align-items: center; gap: 8px; padding: 12px 18px; border-radius: 10px;
+    background: var(--fg); color: var(--bg); text-decoration: none; font-weight: 600;
+  }
+  .btn.ghost { background: transparent; color: var(--fg); border: 1px solid var(--line); }
+  .meta { color: var(--muted); font-size: 13px; margin-top: 12px; }
+
+  .panel { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 22px; }
+  .panel canvas { width: 100%; height: auto; display: block; }
+  .panel .title { font-weight: 600; margin-top: 16px; }
+  .panel .sub { color: var(--muted); font-size: 14px; }
+
+  section { padding: 40px 0; border-top: 1px solid var(--line); }
+  h2 { font-size: 26px; letter-spacing: -.01em; margin: 0 0 20px; }
+  .features { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+  .feature { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px; }
+  .feature b { display: block; margin-bottom: 4px; }
+  .feature span { color: var(--muted); font-size: 14px; }
+  .shots { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+  .shots img { width: 100%; border-radius: 12px; border: 1px solid var(--line); display: block; }
+
+  pre {
+    background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px;
+    overflow-x: auto; font: 14px/1.6 ui-monospace, "SF Mono", Menlo, monospace; margin: 0 0 12px;
+  }
+  ol { padding-left: 20px; } ol li { margin-bottom: 8px; }
+  .note { color: var(--muted); font-size: 14px; }
+  footer { padding: 32px 0 48px; color: var(--muted); font-size: 13px; border-top: 1px solid var(--line); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="./"><canvas id="mini" width="42" height="20" aria-hidden="true"></canvas>Snapdot</a>
+    <nav>
+      <a href="#install">Install</a>
+      <a href="https://github.com/melihsd/snapdot">GitHub</a>
+    </nav>
+  </header>
+
+  <div class="hero">
+    <div>
+      <h1>Backups you can forget.<br>Status you can see.</h1>
+      <p class="lead">Snapdot runs <a href="https://restic.net">restic</a> backups on your Mac by itself and shows their state as a tiny LED dot-matrix in the menu bar.</p>
+      <div class="cta">
+        <a class="btn" href="https://github.com/melihsd/snapdot/releases/latest">Download v0.1.0</a>
+        <a class="btn ghost" href="#install">Install guide</a>
+      </div>
+      <div class="meta">macOS 14 or newer · free and open source (MIT) · source release, a signed app is planned</div>
+    </div>
+    <div class="panel" aria-label="Animated LED status panel">
+      <canvas id="panel" width="516" height="113" role="img" aria-label="LED panel showing backup progress"></canvas>
+      <div class="title" id="ptitle">Backing up</div>
+      <div class="sub" id="psub">42 % · 188.1 of 447.9 GB</div>
+    </div>
+  </div>
+
+  <section>
+    <h2>What it does</h2>
+    <div class="features">
+      <div class="feature"><b>Runs by itself</b><span>Checks every 2 hours, backs up when your server is reachable and the battery is fine. Interrupted runs simply continue.</span></div>
+      <div class="feature"><b>LED status</b><span>The bar fills while a backup runs, drains over three days afterwards and blinks red when something failed.</span></div>
+      <div class="feature"><b>Search and restore</b><span>Find a file in your latest backup and bring it back with one click.</span></div>
+      <div class="feature"><b>Safe password handling</b><span>Keychain storage, show and renew behind Touch ID, never replaced by a password that does not open the repository.</span></div>
+      <div class="feature"><b>Reminders</b><span>A notification when a backup fails and when there was none for three days.</span></div>
+      <div class="feature"><b>Light</b><span>Native AppKit, about 10 MB of memory, 0 % CPU when idle.</span></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>In the menu bar</h2>
+    <div class="shots">
+      <picture>
+        <source srcset="menu-running-dark.png" media="(prefers-color-scheme: dark)">
+        <img src="menu-running-light.png" alt="Menu while a backup runs" loading="lazy">
+      </picture>
+      <picture>
+        <source srcset="menu-overdue-dark.png" media="(prefers-color-scheme: dark)">
+        <img src="menu-overdue-light.png" alt="Menu when a backup is overdue" loading="lazy">
+      </picture>
+      <picture>
+        <source srcset="menu-failed-dark.png" media="(prefers-color-scheme: dark)">
+        <img src="menu-failed-light.png" alt="Menu after a failed backup" loading="lazy">
+      </picture>
+    </div>
+  </section>
+
+  <section id="install">
+    <h2>Install</h2>
+    <ol>
+      <li>Install restic and the Xcode Command Line Tools:
+        <pre>brew install restic
+xcode-select --install</pre></li>
+      <li>Download <a href="https://github.com/melihsd/snapdot/releases/latest">the latest release</a> (or clone the repository) and run the installer:
+        <pre>git clone https://github.com/melihsd/snapdot.git
+cd snapdot
+./scripts/install.sh</pre></li>
+      <li>Click the LED bar in the menu bar → <b>Settings</b>, connect your repository and choose your folders.</li>
+      <li>Give <code>/opt/homebrew/bin/restic</code> Full Disk Access in System Settings → Privacy &amp; Security, so Documents, Desktop and iCloud Drive can be backed up.</li>
+    </ol>
+    <p class="note">Works with every restic backend. With a rest-server the backup only starts when the server answers, so a home server is simply skipped while you are away.</p>
+  </section>
+
+  <footer>
+    Snapdot is not affiliated with the restic project. ·
+    <a href="https://github.com/melihsd/snapdot">Source on GitHub</a> ·
+    <a href="https://github.com/melihsd/snapdot/blob/main/LICENSE">MIT License</a>
+  </footer>
+</div>
+
+<script>
+  // Dot-matrix renderer matching the app: 5x7 font, 40x9 panel, 6x3 mini bar.
+  const FONT = {
+    "0":["01110","10001","10011","10101","11001","10001","01110"], "1":["00100","01100","00100","00100","00100","00100","01110"],
+    "2":["01110","10001","00001","00010","00100","01000","11111"], "3":["11111","00010","00100","00010","00001","10001","01110"],
+    "4":["00010","00110","01010","10010","11111","00010","00010"], "5":["11111","10000","11110","00001","00001","10001","01110"],
+    "6":["00110","01000","10000","11110","10001","10001","01110"], "7":["11111","00001","00010","00100","01000","01000","01000"],
+    "8":["01110","10001","10001","01110","10001","10001","01110"], "9":["01110","10001","10001","01111","00001","00010","01100"],
+    "%":["11000","11001","00010","00100","01000","10011","00011"], "O":["01110","10001","10001","10001","10001","10001","01110"],
+    "K":["10001","10010","10100","11000","10100","10010","10001"], "H":["10001","10001","10001","11111","10001","10001","10001"]
+  };
+  const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  function dots(ctx, cols, rows, dot, gap, colorAt) {
+    ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+      ctx.fillStyle = colorAt(c, r);
+      ctx.beginPath();
+      ctx.arc(c * (dot + gap) + dot / 2, r * (dot + gap) + dot / 2, dot / 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  const panel = document.getElementById("panel").getContext("2d");
+  const mini = document.getElementById("mini").getContext("2d");
+  let pct = 0.18;
+
+  function frame(t) {
+    const on = css("--dot-on"), off = css("--dot-off"), red = css("--red");
+    const done = pct >= 1;
+    const text = done ? "OK" : Math.floor(pct * 100) + "%";
+    const lit = new Set();
+    [...text].forEach((ch, i) => (FONT[ch] || []).forEach((row, r) => [...row].forEach((b, c) => { if (b === "1") lit.add((i * 6 + c) + "," + r); })));
+    const filled = Math.floor(pct * 40), sweep = (t / 110) % (filled + 12);
+    const pulse = 0.3 + 0.7 * (0.5 + 0.5 * Math.sin(t / 1000 * Math.PI));
+    dots(panel, 40, 9, 8.8, 4.2, (c, r) => {
+      if (r < 7) return lit.has(c + "," + r) ? on : off;
+      if (r === 8) {
+        if (c < filled) return Math.abs(c - sweep) < 2 ? on : on + "99";
+        if (c === filled && !done) return red + Math.round(pulse * 255).toString(16).padStart(2, "0");
+      }
+      return off;
+    });
+    const mfilled = Math.floor(pct * 6);
+    dots(mini, 6, 3, 4.8, 2.2, c => c < mfilled ? on : c === mfilled && !done ? red : off);
+    document.getElementById("ptitle").textContent = done ? "All backed up" : "Backing up";
+    document.getElementById("psub").textContent = done ? "Last backup just now" : `${Math.floor(pct * 100)} % · ${(pct * 447.9).toFixed(1)} of 447.9 GB`;
+  }
+
+  if (reduce) { pct = 0.42; frame(0); }
+  else {
+    let last = 0;
+    (function loop(t) {
+      if (t - last > 330) {               // 3 fps, like the app
+        pct = pct >= 1 ? 0.05 : Math.min(1, pct + 0.012);
+        frame(t); last = t;
+      }
+      requestAnimationFrame(loop);
+    })(0);
+  }
+</script>
+</body>
+</html>

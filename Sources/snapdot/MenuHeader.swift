@@ -32,7 +32,7 @@ final class HeaderView: NSView {
         (model.title as NSString).draw(in: NSRect(x: pad, y: y, width: textWidth, height: 18),
                                        withAttributes: [.font: titleFont, .foregroundColor: NSColor.labelColor])
         y += 18
-        let subColor = model.mode == .failed ? glyphRed : NSColor.secondaryLabelColor
+        let subColor = model.mode == .failed ? ledRed : NSColor.secondaryLabelColor
         draw(model.subtitle, NSRect(x: pad, y: y, width: textWidth, height: 16), [.font: smallFont, .foregroundColor: subColor])
         y += 16
 

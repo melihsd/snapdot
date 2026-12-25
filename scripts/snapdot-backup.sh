@@ -1,18 +1,18 @@
 #!/bin/zsh
-# restic-glyph backup runner. Started by launchd every 2 hours.
+# snapdot backup runner. Started by launchd every 2 hours.
 # Runs at most once per MIN_HOURS (or immediately when the menu asks via the "force" file),
 # skips when a rest: server is not reachable or the battery is low.
 # Writes "<state>|<epoch>|<pid>|<code>" to $STATE/status and restic's JSON progress to $STATE/progress.
 set -u
-CONF=~/.config/restic-glyph
-STATE=~/.local/state/restic-glyph; mkdir -p $STATE
+CONF=~/.config/snapdot
+STATE=~/.local/state/snapdot; mkdir -p $STATE
 RESTIC=${RESTIC_BIN:-}
 for c in /opt/homebrew/bin/restic /usr/local/bin/restic /usr/bin/restic; do [[ -z $RESTIC && -x $c ]] && RESTIC=$c; done
 
 log() { print "$(date '+%F %T') $*"; }
 age_h() { [[ -f $1 ]] && print $(( ($(date +%s) - $(stat -f %m $1)) / 3600 )) || print 9999; }
 status() { print "$1|$(date +%s)|$$|$2" > $STATE/status; log "$1 $2"; }
-notify() { osascript -e "display notification \"$1\" with title \"restic-glyph\" sound name \"Basso\""; }
+notify() { osascript -e "display notification \"$1\" with title \"Snapdot\" sound name \"Basso\""; }
 
 [[ -f $CONF/config.env ]] || { status skipped noconfig; exit 0; }
 MIN_HOURS=20 KEEP_DAILY=7 KEEP_WEEKLY=4 KEEP_MONTHLY=12 MIN_BATTERY=20
@@ -20,8 +20,8 @@ source $CONF/config.env
 [[ -n ${RESTIC_REPOSITORY:-} && -n $RESTIC ]] || { status skipped noconfig; exit 0; }
 export RESTIC_REPOSITORY
 [[ -n ${RESTIC_REST_USERNAME:-} ]] && export RESTIC_REST_USERNAME
-pw=$(security find-generic-password -s restic-glyph-rest -w 2>/dev/null) && export RESTIC_REST_PASSWORD=$pw
-export RESTIC_PASSWORD_COMMAND="security find-generic-password -s restic-glyph-repo -w"
+pw=$(security find-generic-password -s snapdot-rest -w 2>/dev/null) && export RESTIC_REST_PASSWORD=$pw
+export RESTIC_PASSWORD_COMMAND="security find-generic-password -s snapdot-repo -w"
 
 if [[ -f $STATE/force || ${1:-} == --force ]]; then rm -f $STATE/force
 elif (( $(age_h $STATE/last-backup) < MIN_HOURS )); then exit 0; fi

@@ -1,6 +1,6 @@
 import AppKit
 
-let glyphRed = NSColor(srgbRed: 0.84, green: 0.10, blue: 0.13, alpha: 1)
+let ledRed = NSColor(srgbRed: 0.84, green: 0.10, blue: 0.13, alpha: 1)
 
 // MARK: Menu bar bar: 6 x 3 LEDs
 //   running: lit LEDs = progress, a light sweeps across, the head LED pulses red
@@ -23,20 +23,20 @@ func drawBar(_ m: Model, t: Double, fg: NSColor) {
                     let sweep = (t * 3).truncatingRemainder(dividingBy: Double(Int(lit) + 6))
                     alpha = abs(Double(c) - sweep) < 1 ? 1 : 0.7
                 } else if c == Int(lit) {
-                    color = glyphRed
+                    color = ledRed
                     alpha = 0.3 + 0.7 * (0.5 + 0.5 * sin(t * 2 * .pi * 0.5))
                 }
             } else {
                 let pos = Int(abs((t * 3).truncatingRemainder(dividingBy: Double(2 * (barCols - 1))) - Double(barCols - 1)))
-                if c == pos { color = glyphRed; alpha = 1 }
+                if c == pos { color = ledRed; alpha = 1 }
             }
         case .failed:
-            color = glyphRed
+            color = ledRed
             alpha = Int(t) % 2 == 0 ? 1 : 0.15
         case .idle:
             if Double(c) < floor(lit) { alpha = 0.9 } else if Double(c) < lit { alpha = 0.35 + 0.55 * (lit - floor(lit)) }
-            if (m.fill ?? 0) < 1.0 / 3 && Double(c) < lit { color = glyphRed }
-            if (m.fill ?? 0) == 0 && c == 0 { color = glyphRed; alpha = 1 }
+            if (m.fill ?? 0) < 1.0 / 3 && Double(c) < lit { color = ledRed }
+            if (m.fill ?? 0) == 0 && c == 0 { color = ledRed; alpha = 1 }
         }
         color.withAlphaComponent(alpha).setFill()
         for r in 0..<barRows {
@@ -93,21 +93,21 @@ func drawPanel(_ m: Model, t: Double, fg: NSColor, origin: NSPoint) {
     for r in 0..<pRows {
         for c in 0..<pCols {
             var color = fg, alpha = 0.08
-            if r < 7, on[r][c] { color = warn ? glyphRed : fg; alpha = blinkOff ? 0.25 : 0.95 }
+            if r < 7, on[r][c] { color = warn ? ledRed : fg; alpha = blinkOff ? 0.25 : 0.95 }
             if r == pRows - 1 {
                 switch m.mode {
                 case .running where m.fill != nil:
                     if c < Int(lit) {
                         let sweep = (t * 9).truncatingRemainder(dividingBy: Double(Int(lit) + 12))
                         alpha = abs(Double(c) - sweep) < 2 ? 1 : 0.6
-                    } else if c == Int(lit) { color = glyphRed; alpha = 0.3 + 0.7 * (0.5 + 0.5 * sin(t * 2 * .pi * 0.5)) }
+                    } else if c == Int(lit) { color = ledRed; alpha = 0.3 + 0.7 * (0.5 + 0.5 * sin(t * 2 * .pi * 0.5)) }
                 case .running:
                     let pos = Int(abs((t * 9).truncatingRemainder(dividingBy: Double(2 * (pCols - 1))) - Double(pCols - 1)))
-                    if abs(c - pos) < 2 { color = glyphRed; alpha = 1 }
+                    if abs(c - pos) < 2 { color = ledRed; alpha = 1 }
                 case .failed:
-                    color = glyphRed; alpha = blinkOff ? 0.15 : 0.9
+                    color = ledRed; alpha = blinkOff ? 0.15 : 0.9
                 case .idle:
-                    if Double(c) < lit { color = warn ? glyphRed : fg; alpha = 0.9 }
+                    if Double(c) < lit { color = warn ? ledRed : fg; alpha = 0.9 }
                 }
             }
             color.withAlphaComponent(alpha).setFill()
