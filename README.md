@@ -36,6 +36,17 @@ Hands-off [restic](https://restic.net) backups for macOS, with an LED dot-matrix
 
 ## Install
 
+With [Homebrew](https://brew.sh) (installs restic too):
+
+```sh
+brew install melihsd/tap/snapdot
+snapdot
+```
+
+`snapdot` sets up the two background jobs (menu bar app and backup runner) and starts the app. Updates: `brew upgrade snapdot`.
+
+From source instead:
+
 ```sh
 git clone https://github.com/melihsd/snapdot.git
 cd snapdot
@@ -79,7 +90,8 @@ Each run calls `restic backup --exclude-caches` with your folders and excludes, 
 ## Uninstall
 
 ```sh
-./scripts/uninstall.sh
+snapdot uninstall-agents        # then: brew uninstall snapdot
+# or, for a source install: ./scripts/uninstall.sh
 ```
 
 Settings, Keychain items and the repository are kept; the script prints how to remove the passwords.

@@ -5,7 +5,7 @@ let confDir = home + "/.config/snapdot"
 let stateDir = home + "/.local/state/snapdot"
 let logPath = home + "/Library/Logs/snapdot.log"
 let backupLabel = "io.github.melihsd.snapdot.backup"
-let appVersion = "0.1.0"
+let appVersion = "0.2.0"
 let projectURL = URL(string: "https://github.com/melihsd/snapdot")!
 // Keychain services. The prefix is only changed by the self-test, so it never touches the real entries.
 var keyPrefix = "snapdot"

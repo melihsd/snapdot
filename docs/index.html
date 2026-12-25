@@ -83,10 +83,10 @@
       <h1>Backups you can forget.<br>Status you can see.</h1>
       <p class="lead">Snapdot runs <a href="https://restic.net">restic</a> backups on your Mac by itself and shows their state as a tiny LED dot-matrix in the menu bar.</p>
       <div class="cta">
-        <a class="btn" href="https://github.com/melihsd/snapdot/releases/latest">Download v0.1.0</a>
+        <a class="btn" href="#install">brew install melihsd/tap/snapdot</a>
         <a class="btn ghost" href="#install">Install guide</a>
       </div>
-      <div class="meta">macOS 14 or newer · free and open source (MIT) · source release, a signed app is planned</div>
+      <div class="meta">macOS 14 or newer · free and open source (MIT) · install with Homebrew · a signed app is planned</div>
     </div>
     <div class="panel" aria-label="Animated LED status panel">
       <canvas id="panel" width="516" height="113" role="img" aria-label="LED panel showing backup progress"></canvas>
@@ -128,13 +128,9 @@
   <section id="install">
     <h2>Install</h2>
     <ol>
-      <li>Install restic and the Xcode Command Line Tools:
-        <pre>brew install restic
-xcode-select --install</pre></li>
-      <li>Download <a href="https://github.com/melihsd/snapdot/releases/latest">the latest release</a> (or clone the repository) and run the installer:
-        <pre>git clone https://github.com/melihsd/snapdot.git
-cd snapdot
-./scripts/install.sh</pre></li>
+      <li>Install with <a href="https://brew.sh">Homebrew</a> (restic comes along) and start it once:
+        <pre>brew install melihsd/tap/snapdot
+snapdot</pre></li>
       <li>Click the LED bar in the menu bar → <b>Settings</b>, connect your repository and choose your folders.</li>
       <li>Give <code>/opt/homebrew/bin/restic</code> Full Disk Access in System Settings → Privacy &amp; Security, so Documents, Desktop and iCloud Drive can be backed up.</li>
     </ol>

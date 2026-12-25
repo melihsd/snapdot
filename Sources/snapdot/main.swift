@@ -6,6 +6,17 @@ import SwiftUI
 // snapdot --selftest         checks the password change on a throwaway local repository
 
 // snapdot --check: runs the same repository check as the settings window and prints the result
+// snapdot --version | install-agents | uninstall-agents
+switch CommandLine.arguments.dropFirst().first {
+case "--version", "version": print("snapdot \(appVersion)"); exit(0)
+case "install-agents": exit(installAgents())
+case "uninstall-agents": exit(uninstallAgents())
+case nil:
+    // `snapdot` typed in a terminal sets everything up; launchd starts the menu bar app with its label in XPC_SERVICE_NAME
+    if ProcessInfo.processInfo.environment["XPC_SERVICE_NAME"] != "io.github.melihsd.snapdot.menubar" { exit(installAgents()) }
+default: break
+}
+
 // snapdot --download-icloud: request downloads of cloud-only files in the backed-up iCloud folders (used by the backup runner)
 if CommandLine.arguments.count >= 2 && CommandLine.arguments[1] == "--download-icloud" {
     print(requestICloudDownloads(icloudPaths(Config.load())))
