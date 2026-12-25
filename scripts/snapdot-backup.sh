@@ -32,11 +32,23 @@ paths=()
 [[ -f $CONF/paths ]] && while IFS= read -r p; do [[ -n ${p//[[:space:]]/} ]] && paths+=("${p/#\~/$HOME}"); done < $CONF/paths
 (( $#paths )) || { status skipped nopaths; exit 0; }
 
-if [[ $RESTIC_REPOSITORY == rest:* ]]; then
-  url=${RESTIC_REPOSITORY#rest:}
-  base=${url%%://*}://${${url#*://}%%/*}
-  curl -s -o /dev/null --max-time 5 "$base/" || { status skipped unreachable; exit 0; }
-fi
+# The repository can have several addresses (e.g. home network first, then internet): use the first that answers.
+# Non-rest backends cannot be checked cheaply and count as reachable.
+candidates=("$RESTIC_REPOSITORY")
+[[ -n ${RESTIC_REPOSITORY_ALTERNATES:-} ]] && candidates+=("${(@s:|:)RESTIC_REPOSITORY_ALTERNATES}")
+chosen=""
+for r in "${candidates[@]}"; do
+  if [[ $r == rest:* ]]; then
+    url=${r#rest:}
+    base=${url%%://*}://${${url#*://}%%/*}
+    curl -s -o /dev/null --max-time 5 "$base/" || continue
+  fi
+  chosen=$r; break
+done
+[[ -n $chosen ]] || { status skipped unreachable; exit 0; }
+export RESTIC_REPOSITORY=$chosen
+print -r -- "$chosen" > $STATE/route
+log "route $chosen"
 batt=$(pmset -g batt)
 if [[ $batt != *"AC Power"* && $batt == *%* ]]; then
   [[ $ALLOW_BATTERY == 1 ]] || { status skipped nopower; exit 0; }

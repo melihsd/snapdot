@@ -5,7 +5,7 @@ let confDir = home + "/.config/snapdot"
 let stateDir = home + "/.local/state/snapdot"
 let logPath = home + "/Library/Logs/snapdot.log"
 let backupLabel = "io.github.melihsd.snapdot.backup"
-let appVersion = "0.5.0"
+let appVersion = "0.6.0"
 let projectURL = URL(string: "https://github.com/melihsd/snapdot")!
 // Keychain services. The prefix is only changed by the self-test, so it never touches the real entries.
 var keyPrefix = "snapdot"
@@ -19,6 +19,7 @@ func L(_ en: String, _ de: String) -> String { isGerman ? de : en }
 /// Settings shared with the backup script: config.env (sourced by zsh), paths, excludes.
 struct Config: Equatable {
     var repository = "", restUser = ""
+    var alternates: [String] = []   // other addresses of the same repository, tried in order after `repository`
     var minHours = 20, keepDaily = 7, keepWeekly = 4, keepMonthly = 12
     var icloudDownload = true   // download iCloud files that exist only in the cloud before backing them up
     var onBattery = true        // also back up on battery (above 20 %)
@@ -32,6 +33,7 @@ struct Config: Equatable {
         var c = Config()
         let env = parseEnv(read(confDir + "/config.env"))
         c.repository = env["RESTIC_REPOSITORY"] ?? ""
+        c.alternates = (env["RESTIC_REPOSITORY_ALTERNATES"] ?? "").split(separator: "|").map(String.init).filter { !$0.isEmpty }
         c.restUser = env["RESTIC_REST_USERNAME"] ?? ""
         c.minHours = Int(env["MIN_HOURS"] ?? "") ?? c.minHours
         c.keepDaily = Int(env["KEEP_DAILY"] ?? "") ?? c.keepDaily
@@ -55,6 +57,7 @@ struct Config: Equatable {
         let env = """
         # Written by snapdot. Sourced by snapdot-backup.
         RESTIC_REPOSITORY=\(shellQuote(repository))
+        RESTIC_REPOSITORY_ALTERNATES=\(shellQuote(alternates.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: "|")))
         RESTIC_REST_USERNAME=\(shellQuote(restUser))
         MIN_HOURS=\(minHours)
         KEEP_DAILY=\(keepDaily)

@@ -123,6 +123,13 @@ if CommandLine.arguments.count >= 2 && CommandLine.arguments[1] == "--selftest" 
     check(migrated.custom == "$HOME/Pictures/Photos Library.photoslibrary/resources/derivatives\n", "excludes: lines covered by a set leave the own patterns")
     check(migrateExcludes("# just a note\n").ids.isEmpty, "excludes: unrelated text switches nothing on")
 
+    // several addresses
+    check(routeLabel("rest:http://10.0.0.3:8000/mac/") == "LAN" && routeLabel("rest:https://nas.local/x/") == "LAN", "route: private addresses are LAN")
+    check(routeLabel("rest:http://100.101.1.2:8000/x/") == "Tailscale" && routeLabel("rest:https://box.tail1234.ts.net/x/") == "Tailscale", "route: Tailscale addresses are recognised")
+    check(routeLabel("rest:https://backup.example.com/x/") == L("Internet", "Internet"), "route: public names are Internet")
+    var multi = Config(); multi.repository = "rest:http://127.0.0.1:9/x/"; multi.alternates = [dir.path]
+    check(activeRepository(multi) == dir.path, "route: an unreachable first address falls through to the next")
+
     // explicit cleanup: exit() does not run defer blocks
     for k in [repoKey, restKey, pendingKey] { Keychain.delete(k) }
     try? FileManager.default.removeItem(at: dir)
@@ -168,6 +175,7 @@ if CommandLine.arguments.count >= 3 && CommandLine.arguments[1] == "--preview" {
     NSApp.setActivationPolicy(.prohibited)   // no Dock icon, never takes focus
     var sample = Config()
     sample.repository = "rest:http://nas.local:8000/user/mac"; sample.restUser = "user"
+    sample.alternates = ["rest:https://backup.example.com/user/mac/"]
     sample.paths = ["~/Documents", "~/Music", "~/Pictures", "~/projects"]
     sample.excludes = "$HOME/Movies/Renders\n*.tmp\n"
     for page in Page.allCases {

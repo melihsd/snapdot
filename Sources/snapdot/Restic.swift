@@ -97,7 +97,7 @@ let resticBin = ["/opt/homebrew/bin/restic", "/usr/local/bin/restic", "/usr/bin/
 
 func resticEnv(_ c: Config) -> [String: String] {
     var e = ProcessInfo.processInfo.environment
-    e["RESTIC_REPOSITORY"] = c.repository
+    e["RESTIC_REPOSITORY"] = activeRepository(c)
     if !c.restUser.isEmpty { e["RESTIC_REST_USERNAME"] = c.restUser }
     if let pw = Keychain.get(restKey) { e["RESTIC_REST_PASSWORD"] = pw }
     e["RESTIC_PASSWORD_COMMAND"] = "/usr/bin/security find-generic-password -s \(repoKey) -w"
@@ -266,4 +266,62 @@ func requestICloudDownloads(_ paths: [String]) -> Int {
         }
     }
     return requested
+}
+
+// MARK: Several addresses for one repository
+
+/// Base URL of a rest: repository ("rest:https://host:8000/user/" → "https://host:8000/"), nil for other backends.
+func restBase(_ repo: String) -> URL? {
+    guard repo.hasPrefix("rest:"), let u = URL(string: String(repo.dropFirst(5))), let scheme = u.scheme, let host = u.host else { return nil }
+    return URL(string: "\(scheme)://\(host)\(u.port.map { ":\($0)" } ?? "")/")
+}
+
+/// True when something answers at the address (any HTTP status, a 401 included). Non-rest backends count as reachable.
+func reachable(_ repo: String, timeout: Double = 3) -> Bool {
+    guard let base = restBase(repo) else { return true }
+    var req = URLRequest(url: base, timeoutInterval: timeout); req.httpMethod = "HEAD"
+    let done = DispatchSemaphore(value: 0)
+    var ok = false
+    URLSession.shared.dataTask(with: req) { _, resp, _ in ok = resp != nil; done.signal() }.resume()
+    _ = done.wait(timeout: .now() + timeout + 1)
+    return ok
+}
+
+private let routeLock = NSLock()
+private var routeCache: (key: [String], repo: String, at: Date)?
+
+/// The first address of the repository that answers, checked in order and remembered for a minute.
+/// Falls back to the main address when none answers, so errors name the address people expect.
+func activeRepository(_ c: Config) -> String {
+    let candidates = [c.repository] + c.alternates
+    guard candidates.count > 1 else { return c.repository }
+    routeLock.lock(); defer { routeLock.unlock() }
+    if let r = routeCache, r.key == candidates, Date().timeIntervalSince(r.at) < 60 { return r.repo }
+    let repo = candidates.first { reachable($0) } ?? c.repository
+    routeCache = (candidates, repo, Date())
+    return repo
+}
+
+/// How an address is reached: home network, Tailscale or the internet.
+func routeLabel(_ repo: String) -> String {
+    let raw = repo.hasPrefix("rest:") ? String(repo.dropFirst(5)) : repo
+    guard let host = URL(string: raw)?.host?.lowercased() else { return L("Local", "Lokal") }
+    if host.hasSuffix(".ts.net") { return "Tailscale" }
+    let octets = host.split(separator: ".").compactMap { Int($0) }
+    if octets.count == 4 {
+        let (a, b) = (octets[0], octets[1])
+        if a == 100 && (64...127).contains(b) { return "Tailscale" }
+        if a == 10 || a == 127 || (a == 192 && b == 168) || (a == 172 && (16...31).contains(b)) { return "LAN" }
+        return L("Internet", "Internet")
+    }
+    if host == "localhost" || [".local", ".lan", ".home.arpa", ".internal", ".home"].contains(where: host.hasSuffix) { return "LAN" }
+    return L("Internet", "Internet")
+}
+
+/// "LAN · 10.0.0.3:8000" for display.
+func routeText(_ repo: String) -> String {
+    let raw = repo.hasPrefix("rest:") ? String(repo.dropFirst(5)) : repo
+    let u = URL(string: raw)
+    let where_ = u?.host.map { $0 + (u?.port.map { ":\($0)" } ?? "") } ?? raw
+    return "\(routeLabel(repo)) · \(where_)"
 }

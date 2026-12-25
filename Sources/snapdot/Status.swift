@@ -94,7 +94,11 @@ func readModel(_ config: Config, now: Double = Date().timeIntervalSince1970) -> 
         if kind == "skipped" || kind == "warn" { m.rows.append(Row(label: L("Last run", "Zuletzt"), value: describe(code))) }
     }
     if m.mode != .idle, let last { m.rows.append(Row(label: L("Last backup", "Letztes Backup"), value: ago(now - last))) }
-    if config.isSetUp { m.rows.append(Row(label: L("Target", "Ziel"), value: config.target)) }
+    if config.isSetUp {
+        // the address the last run used (with several addresses: LAN, Tailscale or Internet)
+        let route = read(stateDir + "/route").trimmingCharacters(in: .whitespacesAndNewlines)
+        m.rows.append(route.isEmpty ? Row(label: L("Target", "Ziel"), value: config.target) : Row(label: L("Via", "Über"), value: routeText(route)))
+    }
     return m
 }
 

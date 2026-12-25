@@ -17,6 +17,7 @@ final class SettingsModel: ObservableObject {
     @Published var changeError: String?
     var previewModel: Model?   // set only for screenshots
     @Published var page: Page? = .repository
+    @Published var route: String?   // the address the last check used
 
     init() {}
     /// Sample data for screenshots; nothing is written to disk or the Keychain.
@@ -56,8 +57,10 @@ final class SettingsModel: ObservableObject {
                 default: break
                 }
             }
+            let route = refusal == nil ? activeRepository(c) : nil
             let s = refusal == nil ? (next ?? checkRepo)(c) : RepoStatus.unknown
             DispatchQueue.main.async {
+                self.route = route
                 if mustVerify && refusal == nil { self.repoPassword = "" }
                 self.message = refusal.map { L("Not saved: ", "Nicht gespeichert: ") + $0 } ?? L("Saved", "Gespeichert")
                 self.status = s
@@ -177,8 +180,10 @@ struct SettingsView: View {
                 }
                 Section(L("Backup", "Backup")) {
                     Label(Page.folders.title, systemImage: Page.folders.icon).tag(Page.folders)
-                    Label(Page.restore.title, systemImage: Page.restore.icon).tag(Page.restore)
                     Label(Page.schedule.title, systemImage: Page.schedule.icon).tag(Page.schedule)
+                }
+                Section(L("History", "Verlauf")) {
+                    Label(Page.restore.title, systemImage: Page.restore.icon).tag(Page.restore)
                     Label(Page.log.title, systemImage: Page.log.icon).tag(Page.log)
                 }
             }
@@ -300,13 +305,22 @@ struct RepositoryPage: View {
             }
 
             Section {
-                TextField(L("Location", "Adresse"), text: $vm.config.repository, prompt: Text(verbatim: "rest:http://nas.local:8000/user/mac"))
+                AddressRow(label: L("Address", "Adresse"), repo: $vm.config.repository,
+                           prompt: "rest:http://nas.local:8000/user/mac", onRemove: nil)
+                ForEach(vm.config.alternates.indices, id: \.self) { i in
+                    AddressRow(label: L("Then try", "Dann versuchen"), repo: Binding(
+                        get: { vm.config.alternates.indices.contains(i) ? vm.config.alternates[i] : "" },
+                        set: { if vm.config.alternates.indices.contains(i) { vm.config.alternates[i] = $0 } }),
+                               prompt: "rest:https://backup.example.com/user/mac",
+                               onRemove: { vm.config.alternates.remove(at: i) })
+                }
+                Button(L("Add another address …", "Weitere Adresse hinzufügen …")) { vm.config.alternates.append("") }
                 TextField(L("Server user", "Server-Benutzer"), text: $vm.config.restUser, prompt: Text(L("optional", "optional")))
                 SecureField(L("Server password", "Server-Passwort"), text: $vm.restPassword,
                             prompt: Text(vm.hasRestPassword ? L("saved – leave empty to keep", "gespeichert – leer lassen zum Behalten") : L("optional", "optional")))
             } header: { Text(L("Connection", "Verbindung")) } footer: {
-                Text(L("Any restic repository works. For a rest-server the backup only starts when the server answers, so a home server is simply skipped while you are away.",
-                       "Jedes restic-Repository funktioniert. Bei einem rest-server startet das Backup nur, wenn der Server antwortet – ein Heimserver wird unterwegs einfach übersprungen."))
+                Text(L("Any restic repository works. Several addresses are tried in order and the first that answers is used – e.g. the home network first, then the internet or Tailscale. They must point to the same repository.",
+                       "Jedes restic-Repository funktioniert. Mehrere Adressen werden der Reihe nach probiert, die erste, die antwortet, wird genutzt – z. B. zuerst das Heimnetz, dann Internet oder Tailscale. Alle müssen auf dasselbe Repository zeigen."))
                     .font(.footnote).foregroundStyle(.secondary)
             }
 
@@ -387,6 +401,7 @@ struct DriveCard: View {
             r.append(Row(label: L("Snapshots", "Stände"), value: "\(n)"))
             if let last { r.append(Row(label: L("Latest", "Neuester"), value: ago(Date().timeIntervalSince(last)))) }
         }
+        if let route = vm.route, !vm.config.alternates.isEmpty { r.append(Row(label: L("Via", "Über"), value: routeText(route))) }
         r.append(Row(label: L("Backend", "Backend"), value: backend))
         r.append(Row(label: L("Encryption", "Verschlüsselung"), value: L("AES-256 (restic)", "AES-256 (restic)")))
         if !vm.config.restUser.isEmpty { r.append(Row(label: L("Server user", "Server-Benutzer"), value: vm.config.restUser)) }
@@ -844,5 +859,37 @@ final class SettingsWindow {
         }
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
+    }
+}
+
+/// One repository address with its route label (LAN, Tailscale, Internet) and a warning for
+/// unencrypted internet addresses, where the server login would travel in plain text.
+struct AddressRow: View {
+    let label: String
+    @Binding var repo: String
+    let prompt: String
+    let onRemove: (() -> Void)?
+
+    var body: some View {
+        let trimmed = repo.trimmingCharacters(in: .whitespaces)
+        let insecure = trimmed.hasPrefix("rest:http://") && routeLabel(trimmed) == L("Internet", "Internet")
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                TextField(label, text: $repo, prompt: Text(verbatim: prompt))
+                if !trimmed.isEmpty {
+                    Text(routeLabel(trimmed)).font(.system(size: 10, weight: .semibold))
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(Capsule().fill(Color.secondary.opacity(0.15))).foregroundStyle(.secondary)
+                }
+                if let onRemove {
+                    Button(action: onRemove) { Image(systemName: "minus.circle") }.buttonStyle(.borderless).help(L("Remove", "Entfernen"))
+                }
+            }
+            if insecure {
+                Label(L("Over the internet, use https – with http the server password travels unencrypted.",
+                        "Übers Internet https nutzen – mit http geht das Server-Passwort unverschlüsselt durchs Netz."),
+                      systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(.orange)
+            }
+        }
     }
 }

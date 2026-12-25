@@ -143,6 +143,8 @@ func parseLog(_ text: String) -> [LogRun] {
         case "icloud":
             flushPlain()
             add(entry(rest.contains("skipped") ? .warning : .info, L("iCloud", "iCloud"), rest, raw: trimmed))
+        case "route":
+            flushPlain(); add(entry(.info, L("Via \(routeText(rest))", "Über \(routeText(rest))"), raw: trimmed))
         case "prune":
             flushPlain(); add(entry(.info, L("Cleaning up old snapshots", "Alte Stände werden aufgeräumt"), raw: trimmed))
         default:
