@@ -2,7 +2,11 @@
 
 Hands-off [restic](https://restic.net) backups for macOS, with an LED dot-matrix status in the menu bar.
 
-**[Website](https://melihsd.github.io/snapdot/)** · **[Download](https://github.com/melihsd/snapdot/releases/latest)** · **[Install](#install)** · [restic](https://restic.net)
+```sh
+brew install melihsd/tap/snapdot && snapdot
+```
+
+**[Website](https://melihsd.github.io/snapdot/)** · **[Install](#install)** · **[Releases](https://github.com/melihsd/snapdot/releases/latest)** · [restic](https://restic.net)
 
 ![macOS 14+](https://img.shields.io/badge/macOS-14%2B-111?logo=apple) ![License: MIT](https://img.shields.io/badge/license-MIT-111) ![Built on restic](https://img.shields.io/badge/built%20on-restic-d71921)
 

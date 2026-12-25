@@ -45,6 +45,22 @@
   .btn.ghost { background: transparent; color: var(--fg); border: 1px solid var(--line); }
   .meta { color: var(--muted); font-size: 13px; margin-top: 12px; }
 
+  /* copyable install command in the hero */
+  .cmd {
+    display: flex; align-items: center; gap: 12px; max-width: 100%;
+    background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 6px 6px 6px 16px;
+    font: 15px/1.4 ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  .cmd code { overflow-x: auto; white-space: nowrap; flex: 1; min-width: 0; padding: 8px 0; scrollbar-width: none; }
+  .cmd code::-webkit-scrollbar { display: none; }
+  .cmd .prompt { color: var(--muted); user-select: none; margin-right: 8px; }
+  .cmd button {
+    flex: none; border: 0; border-radius: 8px; padding: 9px 14px; cursor: pointer;
+    background: var(--fg); color: var(--bg); font: 600 14px -apple-system, BlinkMacSystemFont, sans-serif;
+  }
+  .cmd button:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
+  .cta { margin-top: 14px; }
+
   .panel { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 22px; }
   .panel canvas { width: 100%; height: auto; display: block; }
   .panel .title { font-weight: 600; margin-top: 16px; }
@@ -82,11 +98,15 @@
     <div>
       <h1>Backups you can forget.<br>Status you can see.</h1>
       <p class="lead">Snapdot runs <a href="https://restic.net">restic</a> backups on your Mac by itself and shows their state as a tiny LED dot-matrix in the menu bar.</p>
-      <div class="cta">
-        <a class="btn" href="#install">brew install melihsd/tap/snapdot</a>
-        <a class="btn ghost" href="#install">Install guide</a>
+      <div class="cmd">
+        <code id="install-cmd"><span class="prompt" aria-hidden="true">$</span>brew install melihsd/tap/snapdot &amp;&amp; snapdot</code>
+        <button type="button" id="copy-cmd" aria-label="Copy install command">Copy</button>
       </div>
-      <div class="meta">macOS 14 or newer · free and open source (MIT) · install with Homebrew · a signed app is planned</div>
+      <div class="cta">
+        <a class="btn ghost" href="#install">Install guide</a>
+        <a class="btn ghost" href="https://github.com/melihsd/snapdot">Source on GitHub</a>
+      </div>
+      <div class="meta">macOS 14 or newer · restic is installed along · free and open source (MIT)</div>
     </div>
     <div class="panel" aria-label="Animated LED status panel">
       <canvas id="panel" width="516" height="113" role="img" aria-label="LED panel showing backup progress"></canvas>
@@ -145,6 +165,18 @@ snapdot</pre></li>
 </div>
 
 <script>
+  // Copy button for the install command (the "$" prompt is not copied)
+  document.getElementById("copy-cmd").addEventListener("click", async (e) => {
+    const text = "brew install melihsd/tap/snapdot && snapdot";
+    try { await navigator.clipboard.writeText(text); }
+    catch {
+      const t = document.createElement("textarea"); t.value = text; document.body.appendChild(t);
+      t.select(); document.execCommand("copy"); t.remove();
+    }
+    e.target.textContent = "Copied";
+    setTimeout(() => { e.target.textContent = "Copy"; }, 1600);
+  });
+
   // Dot-matrix renderer matching the app: 5x7 font, 40x9 panel, 6x3 mini bar.
   const FONT = {
     "0":["01110","10001","10011","10101","11001","10001","01110"], "1":["00100","01100","00100","00100","00100","00100","01110"],
