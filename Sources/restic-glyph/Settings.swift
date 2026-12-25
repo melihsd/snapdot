@@ -13,11 +13,13 @@ final class SettingsModel: ObservableObject {
     @Published var revealed: String?
     @Published var changing = false
     @Published var changeError: String?
+    var previewModel: Model?   // set only for screenshots
 
     init() {}
     /// Sample data for screenshots; nothing is read from or written to disk or the Keychain.
     init(preview: Config, status: RepoStatus) {
         config = preview; self.status = status; hasRepoPassword = true; hasRestPassword = true
+        previewModel = Model(mode: .idle, fill: 0.9, badge: "7H")
     }
 
     var backupRunning: Bool { readModel(config).mode == .running }
@@ -289,40 +291,66 @@ struct RepositoryPage: View {
     }
 }
 
-/// The repository shown like an attached drive: icon with status badge, name, status line, tags.
+/// The repository shown like an attached drive, in the same visual language as the menu:
+/// live LED panel, title + grey subtitle, two-column table with monospaced digits.
 struct DriveCard: View {
     @ObservedObject var vm: SettingsModel
     var body: some View {
-        HStack(alignment: .center, spacing: 16) {
-            ZStack(alignment: .bottomTrailing) {
-                Image(systemName: "externaldrive.fill")
-                    .font(.system(size: 46, weight: .regular))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 64, height: 56)
-                StatusIcon(status: vm.status)
-                    .font(.system(size: 18))
-                    .background(Circle().fill(Color(nsColor: .controlBackgroundColor)).padding(-2))
-            }
-            VStack(alignment: .leading, spacing: 5) {
-                Text(vm.config.isSetUp ? vm.config.target : L("No repository connected", "Kein Repository verbunden"))
-                    .font(.system(size: 16, weight: .semibold)).lineLimit(1).truncationMode(.middle)
-                Text(statusText).foregroundStyle(.secondary).lineLimit(2)
-                HStack(spacing: 6) {
-                    Tag(text: backend, symbol: "network")
-                    Tag(text: L("Encrypted", "Verschlüsselt"), symbol: "lock.fill")
-                    if !vm.config.restUser.isEmpty { Tag(text: vm.config.restUser, symbol: "person.fill") }
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top) {
+                // same LED panel as in the menu, animated at the same 3 fps
+                TimelineView(.periodic(from: .now, by: 1.0 / 3)) { ctx in
+                    Image(nsImage: panelImage(vm.previewModel ?? readModel(vm.config), t: ctx.date.timeIntervalSinceReferenceDate))
+                }
+                Spacer()
+                VStack(alignment: .trailing, spacing: 6) {
+                    Button { vm.test() } label: { Label(L("Refresh", "Aktualisieren"), systemImage: "arrow.clockwise") }
+                        .disabled(vm.status == .checking || !vm.config.isSetUp)
+                    if vm.status == .missing {
+                        Button(L("Create repository", "Repository anlegen")) { vm.create() }.disabled(!vm.hasRepoPassword)
+                    }
                 }
             }
-            Spacer()
-            VStack(alignment: .trailing, spacing: 6) {
-                Button { vm.test() } label: { Label(L("Refresh", "Aktualisieren"), systemImage: "arrow.clockwise") }
-                    .disabled(vm.status == .checking || !vm.config.isSetUp)
-                if vm.status == .missing {
-                    Button(L("Create repository", "Repository anlegen")) { vm.create() }.disabled(!vm.hasRepoPassword)
+            HStack(alignment: .center, spacing: 10) {
+                ZStack(alignment: .bottomTrailing) {
+                    Image(systemName: "externaldrive.fill").font(.system(size: 24)).foregroundStyle(.secondary)
+                    StatusIcon(status: vm.status).font(.system(size: 11))
+                        .background(Circle().fill(Color(nsColor: .controlBackgroundColor)).padding(-1.5))
+                        .offset(x: 4, y: 3)
+                }
+                .frame(width: 34, height: 30)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(vm.config.isSetUp ? vm.config.target : L("No repository connected", "Kein Repository verbunden"))
+                        .font(.system(size: 13, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+                    Text(statusText).font(.system(size: 11))
+                        .foregroundStyle(isError ? Color(nsColor: glyphRed) : .secondary).lineLimit(2)
                 }
             }
+            Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 3) {
+                ForEach(rows, id: \.label) { r in
+                    GridRow {
+                        Text(r.label).foregroundStyle(.secondary)
+                        Text(r.value).monospacedDigit().lineLimit(1).truncationMode(.middle)
+                    }
+                }
+            }
+            .font(.system(size: 11))
         }
         .padding(.vertical, 8)
+    }
+
+    var isError: Bool { if case .error = vm.status { return true }; return false }
+
+    var rows: [Row] {
+        var r: [Row] = []
+        if case .ok(let n, let last) = vm.status {
+            r.append(Row(label: L("Snapshots", "Stände"), value: "\(n)"))
+            if let last { r.append(Row(label: L("Latest", "Neuester"), value: ago(Date().timeIntervalSince(last)))) }
+        }
+        r.append(Row(label: L("Backend", "Backend"), value: backend))
+        r.append(Row(label: L("Encryption", "Verschlüsselung"), value: L("AES-256 (restic)", "AES-256 (restic)")))
+        if !vm.config.restUser.isEmpty { r.append(Row(label: L("Server user", "Server-Benutzer"), value: vm.config.restUser)) }
+        return r
     }
 
     var backend: String {
@@ -345,16 +373,6 @@ struct DriveCard: View {
             let l = last.map { " · " + L("latest", "neuester") + " " + ago(Date().timeIntervalSince($0)) } ?? ""
             return L("Connected · \(n) snapshots", "Verbunden · \(n) Stände") + l
         }
-    }
-}
-
-struct Tag: View {
-    let text: String, symbol: String
-    var body: some View {
-        Label(text, systemImage: symbol).font(.system(size: 10, weight: .medium)).labelStyle(.titleAndIcon)
-            .padding(.horizontal, 7).padding(.vertical, 3)
-            .background(Capsule().fill(Color.secondary.opacity(0.15)))
-            .foregroundStyle(.secondary)
     }
 }
 

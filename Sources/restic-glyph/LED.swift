@@ -115,3 +115,8 @@ func drawPanel(_ m: Model, t: Double, fg: NSColor, origin: NSPoint) {
         }
     }
 }
+
+/// The panel as an image for SwiftUI; drawn at display time so labelColor follows light/dark.
+func panelImage(_ m: Model, t: Double) -> NSImage {
+    NSImage(size: panelSize, flipped: true) { _ in drawPanel(m, t: t, fg: .labelColor, origin: .zero); return true }
+}
