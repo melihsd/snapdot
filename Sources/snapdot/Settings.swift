@@ -180,7 +180,7 @@ struct SettingsView: View {
     var body: some View {
         NavigationSplitView(columnVisibility: $columns) {
             List(selection: $vm.selection) {
-                Section(L("Locations", "Orte")) {
+                Section {
                     HStack {
                         RenamableLabel(name: $vm.config.name, placeholder: vm.config.isSetUp ? driveName : L("Repository", "Repository"), icon: "externaldrive.fill")
                         Spacer()
@@ -203,10 +203,17 @@ struct SettingsView: View {
                         }
                         .tag("mirror:" + mirror.id)
                     }
-                    Button { let m = Mirror(); vm.config.mirrors.append(m); vm.selection = "mirror:" + m.id } label: {
-                        Label(L("Add mirror …", "Spiegel hinzufügen …"), systemImage: "plus")
+                } header: {
+                    HStack {
+                        Text(L("Locations", "Orte"))
+                        Spacer()
+                        // like the + in section headers elsewhere on the Mac
+                        Button { let m = Mirror(); vm.config.mirrors.append(m); vm.selection = "mirror:" + m.id } label: {
+                            Image(systemName: "plus")
+                        }
+                        .buttonStyle(.borderless)
+                        .help(L("Add mirror", "Spiegel hinzufügen"))
                     }
-                    .buttonStyle(.borderless).foregroundStyle(.secondary)
                 }
                 Section(L("Backup", "Backup")) {
                     Label(Page.folders.title, systemImage: Page.folders.icon).tag(Page.folders.rawValue)
