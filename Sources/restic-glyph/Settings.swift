@@ -14,6 +14,11 @@ final class SettingsModel: ObservableObject {
     @Published var changing = false
     @Published var changeError: String?
     var previewModel: Model?   // set only for screenshots
+    @Published var query = ""
+    @Published var results: [FoundFile] = []
+    @Published var searching = false
+    @Published var searchError: String?
+    @Published var restoring: String?
 
     init() {}
     /// Sample data for screenshots; nothing is read from or written to disk or the Keychain.
@@ -98,6 +103,35 @@ final class SettingsModel: ObservableObject {
         }
     }
 
+    func search() {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return }
+        searching = true; searchError = nil; results = []
+        let c = config
+        DispatchQueue.global().async {
+            let r = findFiles(c, q)
+            DispatchQueue.main.async {
+                self.searching = false
+                switch r { case .success(let f): self.results = f; case .failure(let e): self.searchError = e.message }
+            }
+        }
+    }
+
+    func restore(_ f: FoundFile) {
+        restoring = f.id; searchError = nil
+        let c = config
+        DispatchQueue.global().async {
+            let r = restoreFile(c, f)
+            DispatchQueue.main.async {
+                self.restoring = nil
+                switch r {
+                case .success(let url): NSWorkspace.shared.activateFileViewerSelecting([url])
+                case .failure(let e): self.searchError = e.message
+                }
+            }
+        }
+    }
+
     func addFolders() {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.allowsMultipleSelection = true
@@ -118,13 +152,14 @@ func copyToClipboard(_ s: String) {
 // MARK: Window layout: sidebar + page
 
 enum Page: String, CaseIterable, Identifiable {
-    case repository, folders, schedule
+    case repository, folders, schedule, search
     var id: String { rawValue }
     var title: String {
         switch self {
         case .repository: return L("Repository", "Repository")
         case .folders: return L("Folders", "Ordner")
         case .schedule: return L("Schedule", "Zeitplan")
+        case .search: return L("Search", "Suche")
         }
     }
     var subtitle: String {
@@ -133,6 +168,7 @@ enum Page: String, CaseIterable, Identifiable {
                                    "Wo deine Backups liegen, ihr Status und das Passwort, das sie verschlüsselt.")
         case .folders: return L("What gets backed up and what is skipped.", "Was gesichert wird und was nicht.")
         case .schedule: return L("How often backups run and how long they are kept.", "Wie oft gesichert wird und wie lange Stände bleiben.")
+        case .search: return L("Files in your latest backup.", "Dateien in deinem letzten Backup.")
         }
     }
     var icon: String {
@@ -140,6 +176,7 @@ enum Page: String, CaseIterable, Identifiable {
         case .repository: return "externaldrive"
         case .folders: return "folder"
         case .schedule: return "clock"
+        case .search: return "magnifyingglass"
         }
     }
 }
@@ -148,51 +185,67 @@ struct SettingsView: View {
     @ObservedObject var vm: SettingsModel
     @State var page: Page? = .repository
 
+    // Finder layout: sidebar with sections (the repository listed under Locations like a drive),
+    // page name as window title, actions in the unified toolbar.
     var body: some View {
         NavigationSplitView {
             List(selection: $page) {
-                ForEach(Page.allCases) { p in Label(p.title, systemImage: p.icon).tag(p) }
-            }
-            .safeAreaInset(edge: .top) { SidebarHeader(vm: vm) }
-            .navigationSplitViewColumnWidth(min: 190, ideal: 200, max: 240)
-        } detail: {
-            let p = page ?? .repository
-            VStack(alignment: .leading, spacing: 0) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(p.title).font(.system(size: 22, weight: .semibold))
-                    Text(p.subtitle).foregroundStyle(.secondary)
+                Section(L("Locations", "Orte")) {
+                    HStack {
+                        Label(vm.config.isSetUp ? driveName : L("Repository", "Repository"), systemImage: "externaldrive.fill")
+                        Spacer()
+                        // where Finder shows the eject button: the live LED status
+                        TimelineView(.periodic(from: .now, by: 1.0 / 3)) { ctx in
+                            Image(nsImage: barImage(vm.previewModel ?? readModel(vm.config), t: ctx.date.timeIntervalSinceReferenceDate))
+                        }
+                    }
+                    .tag(Page.repository)
                 }
-                .padding(.horizontal, 28).padding(.top, 20).padding(.bottom, 6)
-                Group {
-                    switch p {
-                    case .repository: RepositoryPage(vm: vm)
-                    case .folders: FoldersPage(vm: vm)
-                    case .schedule: SchedulePage(vm: vm)
+                Section(L("Backup", "Backup")) {
+                    Label(Page.folders.title, systemImage: Page.folders.icon).tag(Page.folders)
+                    Label(Page.schedule.title, systemImage: Page.schedule.icon).tag(Page.schedule)
+                }
+                if !vm.query.isEmpty || !vm.results.isEmpty {
+                    Section(L("Search", "Suche")) {
+                        Label(L("Results", "Ergebnisse"), systemImage: "magnifyingglass").tag(Page.search)
                     }
                 }
-                .formStyle(.grouped)
-                .scrollContentBackground(.hidden)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .listStyle(.sidebar)
+            .navigationSplitViewColumnWidth(min: 190, ideal: 210, max: 260)
+        } detail: {
+            let p = page ?? .repository
+            Group {
+                switch p {
+                case .repository: RepositoryPage(vm: vm)
+                case .folders: FoldersPage(vm: vm)
+                case .schedule: SchedulePage(vm: vm)
+                case .search: SearchPage(vm: vm)
+                }
+            }
+            .formStyle(.grouped)
+            .navigationTitle(p.title)
+            .searchable(text: $vm.query, placement: .toolbar, prompt: L("Search backup", "Backup durchsuchen"))
+            .onSubmit(of: .search) { page = .search; vm.search() }
+            .toolbar {
+                ToolbarItemGroup(placement: .primaryAction) {
+                    Button { vm.test() } label: { Label(L("Refresh", "Aktualisieren"), systemImage: "arrow.clockwise") }
+                        .help(L("Check the repository again", "Repository erneut prüfen"))
+                        .disabled(vm.status == .checking || !vm.config.isSetUp)
+                    Button { triggerBackup() } label: { Label(L("Back up now", "Jetzt sichern"), systemImage: "externaldrive.badge.plus") }
+                        .help(L("Start a backup now", "Jetzt ein Backup starten"))
+                        .disabled(!vm.config.isSetUp || vm.backupRunning)
+                }
+            }
         }
         .frame(minWidth: 780, minHeight: 560)
-        .toolbarBackground(.hidden, for: .windowToolbar)
     }
-}
 
-struct SidebarHeader: View {
-    @ObservedObject var vm: SettingsModel
-    var body: some View {
-        let m = readModel(vm.config)
-        HStack(spacing: 10) {
-            Image(nsImage: barImage(m, t: 0))
-            VStack(alignment: .leading, spacing: 1) {
-                Text("restic-glyph").font(.system(size: 13, weight: .semibold))
-                Text(m.title).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
-            }
-            Spacer()
-        }
-        .padding(.horizontal, 14).padding(.vertical, 10)
+    /// Short drive-like name: the server host, or the last path component for local repositories.
+    var driveName: String {
+        let raw = vm.config.repository.hasPrefix("rest:") ? String(vm.config.repository.dropFirst(5)) : vm.config.repository
+        if let host = URL(string: raw)?.host { return host }
+        return (raw as NSString).lastPathComponent
     }
 }
 
@@ -449,6 +502,61 @@ struct RenewPasswordSheet: View {
     }
 }
 
+// MARK: Search
+
+struct SearchPage: View {
+    @ObservedObject var vm: SettingsModel
+    @State private var selection: FoundFile.ID?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if vm.searching {
+                Spacer(); ProgressView(L("Searching the latest backup …", "Durchsuche das letzte Backup …")); Spacer()
+            } else if let err = vm.searchError, vm.results.isEmpty {
+                ContentUnavailableView(L("No results", "Keine Ergebnisse"), systemImage: "magnifyingglass", description: Text(err))
+            } else if vm.results.isEmpty {
+                ContentUnavailableView(vm.query.isEmpty ? L("Search your backup", "Backup durchsuchen") : L("No files found", "Keine Dateien gefunden"),
+                                       systemImage: "magnifyingglass",
+                                       description: Text(L("Type a file name in the search field and press Return.", "Dateinamen ins Suchfeld tippen und Return drücken.")))
+            } else {
+                Table(vm.results, selection: $selection) {
+                    TableColumn(L("Name", "Name")) { f in
+                        HStack(spacing: 6) {
+                            Image(nsImage: NSWorkspace.shared.icon(for: .init(filenameExtension: (f.name as NSString).pathExtension) ?? .data))
+                                .resizable().frame(width: 16, height: 16)
+                            Text(f.name).lineLimit(1)
+                        }
+                    }
+                    TableColumn(L("Folder", "Ordner")) { f in Text(f.folder).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head) }
+                    TableColumn(L("Size", "Größe")) { f in Text(ByteCountFormatter.string(fromByteCount: f.size, countStyle: .file)).monospacedDigit() }
+                        .width(80)
+                    TableColumn(L("Modified", "Geändert")) { f in Text(f.modified.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? "–") }
+                        .width(140)
+                    TableColumn("") { f in
+                        if vm.restoring == f.id { ProgressView().controlSize(.small) }
+                        else { Button(L("Restore", "Wiederherstellen")) { vm.restore(f) }.disabled(vm.restoring != nil) }
+                    }
+                    .width(120)
+                }
+                .contextMenu(forSelectionType: FoundFile.ID.self) { ids in
+                    if let id = ids.first, let f = vm.results.first(where: { $0.id == id }) {
+                        Button(L("Restore to Downloads", "In Downloads wiederherstellen")) { vm.restore(f) }
+                        Button(L("Copy path", "Pfad kopieren")) { copyToClipboard(f.path) }
+                    }
+                } primaryAction: { ids in
+                    if let id = ids.first, let f = vm.results.first(where: { $0.id == id }) { vm.restore(f) }
+                }
+                HStack {
+                    Text(L("\(vm.results.count) files · restored files go to Downloads › Restored (restic-glyph)", "\(vm.results.count) Dateien · Wiederhergestelltes landet in Downloads › Restored (restic-glyph)"))
+                    Spacer()
+                    if let err = vm.searchError { Text(err).foregroundStyle(Color(nsColor: glyphRed)).lineLimit(1) }
+                }
+                .font(.system(size: 11)).foregroundStyle(.secondary).padding(.horizontal, 12).padding(.vertical, 6)
+            }
+        }
+    }
+}
+
 // MARK: Folders and schedule
 
 struct FoldersPage: View {
@@ -510,11 +618,7 @@ final class SettingsWindow {
             let w = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(vm: SettingsModel())))
             w.title = L("restic-glyph Settings", "restic-glyph Einstellungen")
             w.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
-            w.toolbarStyle = .unified
-            // Finder-like: no title bar band or separator, content runs up under the traffic lights
-            w.titlebarAppearsTransparent = true
-            w.titlebarSeparatorStyle = .none
-            w.titleVisibility = .hidden
+            w.toolbarStyle = .unified   // Finder: title and toolbar in one row
             w.setContentSize(NSSize(width: 860, height: 640))
             w.isReleasedWhenClosed = false
             w.center()

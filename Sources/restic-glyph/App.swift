@@ -59,11 +59,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func menuWillOpen(_ menu: NSMenu) { menuOpen = true }
     func menuDidClose(_ menu: NSMenu) { menuOpen = false }
 
-    @objc func backupNow() {
-        try? FileManager.default.createDirectory(atPath: stateDir, withIntermediateDirectories: true)
-        FileManager.default.createFile(atPath: stateDir + "/force", contents: nil)
-        runDetached("/bin/launchctl", ["kickstart", "gui/\(getuid())/\(backupLabel)"])
-    }
+    @objc func backupNow() { triggerBackup() }
     @objc func openSettings() { settings.show() }
     @objc func openLog() { runDetached("/usr/bin/open", ["-a", "Console", logPath]) }
     @objc func quit() { NSApp.terminate(nil) }

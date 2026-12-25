@@ -10,7 +10,8 @@ Hands-off [restic](https://restic.net) backups for macOS, with an LED dot-matrix
 - **Runs by itself.** A launchd job checks every 2 hours and backs up at most once per *n* hours, only when your server is reachable and the battery is above 20 %. Interrupted runs simply continue next time (restic deduplicates).
 - **Status at a glance.** A tiny 6 × 3 LED bar in the menu bar: it fills while a backup runs (a light sweeps across, the head LED pulses red), sits full after a backup and drains over three days, and blinks red when something failed.
 - **A proper menu.** Full LED panel with dot-matrix readout (`42%`, `7H`, `2D`, `ERR`), progress, transferred size, files, time remaining, target.
-- **Settings window.** Sidebar layout with the repository shown like an attached drive (status, snapshots, latest backup), password show and renew behind Touch ID, folders, exclude patterns, schedule and retention.
+- **Settings window in Finder style.** The repository is listed under *Locations* like an attached drive, with the live LED status where Finder shows the eject button; status, snapshots and latest backup in the same LED look as the menu; password show and renew behind Touch ID; folders, exclude patterns, schedule and retention.
+- **Search and restore.** The search field in the toolbar finds files in your latest backup; restore a file with one click (or double-click) into `Downloads/Restored (restic-glyph)` and it opens in Finder.
 - **Reminders.** A notification when a backup fails, and once a day when there was no backup for three days.
 - **Light on resources.** Native AppKit, ~10 MB RAM, 0 % CPU when idle, < 1 % while animating.
 - English and German UI, chosen from your system language.
@@ -54,7 +55,7 @@ restic-glyph manages it on the **Repository** page:
 - *Generate* is only offered while no password is saved, and a password typed over a saved one is only stored after restic confirmed that it opens the repository.
 - A forgotten password cannot be reset or recovered – that is what keeps the backups private.
 
-`restic-glyph --selftest` checks the renew flow on a throwaway local repository.
+`restic-glyph --selftest` checks password renew, search and restore on a throwaway local repository.
 
 ## How it works
 

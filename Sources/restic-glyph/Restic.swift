@@ -85,6 +85,13 @@ func generatePassword() -> String {
     return Data(bytes).base64EncodedString()
 }
 
+/// Starts a backup now: the runner skips its "at most every n hours" check when the force file exists.
+func triggerBackup() {
+    try? FileManager.default.createDirectory(atPath: stateDir, withIntermediateDirectories: true)
+    FileManager.default.createFile(atPath: stateDir + "/force", contents: nil)
+    runDetached("/bin/launchctl", ["kickstart", "gui/\(getuid())/\(backupLabel)"])
+}
+
 let resticBin = ["/opt/homebrew/bin/restic", "/usr/local/bin/restic", "/usr/bin/restic"]
     .first { FileManager.default.isExecutableFile(atPath: $0) }
 
@@ -148,4 +155,51 @@ func initRepo(_ c: Config) -> RepoStatus {
     guard let bin = resticBin else { return checkRepo(c) }
     let r = runSync(bin, ["init"], env: resticEnv(c), timeout: 60)
     return r.status == 0 ? checkRepo(c) : .error(r.err.split(separator: "\n").last.map(String.init) ?? "exit \(r.status)")
+}
+
+// MARK: Search and restore
+
+struct FoundFile: Identifiable, Hashable {
+    var path: String, size: Int64, modified: Date?, snapshot: String
+    var id: String { snapshot + ":" + path }
+    var name: String { (path as NSString).lastPathComponent }
+    var folder: String { (path as NSString).deletingLastPathComponent }
+}
+
+private struct FindResult: Decodable {
+    struct Match: Decodable { var path: String; var type: String?; var size: Int64?; var mtime: String? }
+    var matches: [Match]?
+    var snapshot: String?
+}
+
+/// Files in the latest snapshot whose name contains `query` (case-insensitive).
+func findFiles(_ c: Config, _ query: String) -> Result<[FoundFile], ResticError> {
+    guard let bin = resticBin else { return .failure(ResticError(L("restic not found", "restic nicht gefunden"))) }
+    let r = runSync(bin, ["find", "--json", "--ignore-case", "--snapshot", "latest", "--no-lock", "*\(query)*"], env: resticEnv(c), timeout: 180)
+    guard r.status == 0 else {
+        if r.err.contains("no snapshot") || r.err.contains("no matching ID") {
+            return .failure(ResticError(L("There is no finished backup to search yet.", "Es gibt noch kein fertiges Backup zum Durchsuchen.")))
+        }
+        return .failure(ResticError(lastLine(r.err, "restic find: exit \(r.status)")))
+    }
+    let results = (try? JSONDecoder().decode([FindResult].self, from: Data(r.out.utf8))) ?? []
+    var files: [FoundFile] = []
+    for res in results {
+        for m in res.matches ?? [] where m.type == nil || m.type == "file" {
+            files.append(FoundFile(path: m.path, size: m.size ?? 0, modified: m.mtime.flatMap(parseResticTime), snapshot: res.snapshot ?? "latest"))
+        }
+    }
+    return .success(files)
+}
+
+struct ResticError: Error { var message: String; init(_ m: String) { message = m } }
+
+/// Restores one file into ~/Downloads/Restored (restic-glyph)/<timestamp>/ and returns the restored file.
+func restoreFile(_ c: Config, _ f: FoundFile, into base: String = home + "/Downloads/Restored (restic-glyph)") -> Result<URL, ResticError> {
+    guard let bin = resticBin else { return .failure(ResticError(L("restic not found", "restic nicht gefunden"))) }
+    let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
+    let target = URL(fileURLWithPath: base + "/" + stamp)
+    let r = runSync(bin, ["restore", f.snapshot, "--target", target.path, "--include", f.path], env: resticEnv(c), timeout: 3600)
+    guard r.status == 0 else { return .failure(ResticError(lastLine(r.err, "restic restore: exit \(r.status)"))) }
+    return .success(target.appendingPathComponent(f.path))
 }

@@ -31,6 +31,18 @@ if CommandLine.arguments.count >= 2 && CommandLine.arguments[1] == "--selftest" 
     check(opens(new), "repository still opens with its real password")
     check(!Keychain.has(pendingKey), "no pending entry after refusal")
 
+    // search and restore
+    _ = Keychain.set(repoKey, new)   // the refusal checks above left a wrong one in place
+    let src = dir.appendingPathComponent("src"); try? FileManager.default.createDirectory(at: src, withIntermediateDirectories: true)
+    let original = src.appendingPathComponent("Hello-Glyph.txt"); try? "restic-glyph selftest".write(to: original, atomically: true, encoding: .utf8)
+    _ = runSync(resticBin!, ["backup", src.path], env: resticEnv(c), timeout: 60)
+    let found = (try? findFiles(c, "hello-glyph").get()) ?? []
+    check(found.count == 1 && found.first?.name == "Hello-Glyph.txt", "search finds the file (case-insensitive)")
+    check(((try? findFiles(c, "does-not-exist").get()) ?? [FoundFile(path: "", size: 0, modified: nil, snapshot: "")]).isEmpty, "search for a missing name finds nothing")
+    if let f = found.first, case .success(let url) = restoreFile(c, f, into: dir.appendingPathComponent("restored").path) {
+        check((try? String(contentsOf: url, encoding: .utf8)) == "restic-glyph selftest", "restore brings back the same content")
+    } else { check(false, "restore brings back the same content") }
+
     // explicit cleanup: exit() does not run defer blocks
     for k in [repoKey, restKey, pendingKey] { Keychain.delete(k) }
     try? FileManager.default.removeItem(at: dir)
@@ -80,9 +92,9 @@ if CommandLine.arguments.count >= 3 && CommandLine.arguments[1] == "--preview" {
     for page in Page.allCases {
         for (look, appearance) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
             let vm = SettingsModel(preview: sample, status: .ok(snapshots: 42, last: Date().addingTimeInterval(-7 * 3600)))
-            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 860, height: 640), styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 860, height: 640), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
             w.appearance = NSAppearance(named: appearance)
-            w.titlebarAppearsTransparent = true; w.titlebarSeparatorStyle = .none; w.titleVisibility = .hidden
+            w.toolbarStyle = .unified
             w.contentViewController = NSHostingController(rootView: SettingsView(vm: vm, page: page))
             w.setContentSize(NSSize(width: 860, height: 640))
             w.orderFrontRegardless()
