@@ -5,13 +5,15 @@ let confDir = home + "/.config/snapdot"
 let stateDir = home + "/.local/state/snapdot"
 let logPath = home + "/Library/Logs/snapdot.log"
 let backupLabel = "io.github.melihsd.snapdot.backup"
-let appVersion = "0.6.6"
+let appVersion = "0.7.0"
 let projectURL = URL(string: "https://github.com/melihsd/snapdot")!
 // Keychain services. The prefix is only changed by the self-test, so it never touches the real entries.
 var keyPrefix = "snapdot"
 var repoKey: String { keyPrefix + "-repo" }          // repository password
 var restKey: String { keyPrefix + "-rest" }          // REST server password
 var pendingKey: String { keyPrefix + "-repo-pending" } // new password while a change is in progress
+func mirrorRepoKey(_ id: String) -> String { keyPrefix + "-mirror-" + id + "-repo" }   // a mirror's repository password
+func mirrorRestKey(_ id: String) -> String { keyPrefix + "-mirror-" + id + "-rest" }   // a mirror's server password
 
 let isGerman = Locale.preferredLanguages.first?.hasPrefix("de") ?? false
 func L(_ en: String, _ de: String) -> String { isGerman ? de : en }
@@ -26,6 +28,7 @@ struct Config: Equatable {
     var onBattery = true        // also back up on battery (above 20 %)
     var paths: [String] = []
     var excludes = ""
+    var mirrors: [Mirror] = []     // further servers that receive copies of every snapshot
     var excludeSetIDs = ["mac", "dev"]   // built-in exclude sets that are switched on
 
     var isSetUp: Bool { !repository.isEmpty }
@@ -46,6 +49,7 @@ struct Config: Equatable {
         c.paths = read(confDir + "/paths").split(separator: "\n")
             .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         c.excludes = read(confDir + "/excludes")
+        c.mirrors = read(confDir + "/mirrors").split(separator: "\n").compactMap(Mirror.init(line:))
         if let ids = env["EXCLUDE_SETS"] {
             c.excludeSetIDs = ids.split(separator: ",").map(String.init)
         } else if !c.excludes.isEmpty {
@@ -74,6 +78,8 @@ struct Config: Equatable {
         try env.write(toFile: confDir + "/config.env", atomically: true, encoding: .utf8)
         try (paths.joined(separator: "\n") + "\n").write(toFile: confDir + "/paths", atomically: true, encoding: .utf8)
         try excludes.write(toFile: confDir + "/excludes", atomically: true, encoding: .utf8)
+        try mirrors.map(\.line).joined(separator: "\n").appending(mirrors.isEmpty ? "" : "\n")
+            .write(toFile: confDir + "/mirrors", atomically: true, encoding: .utf8)
         // the runner passes this file to restic next to the own patterns
         let builtin = excludeSets.filter { excludeSetIDs.contains($0.id) }.flatMap(\.patterns)
         try ("# Written by Snapdot from the switches in Settings → Folders. Edit your own patterns in \"excludes\".\n"
@@ -140,4 +146,32 @@ func migrateExcludes(_ custom: String) -> (ids: [String], custom: String) {
     let covered = Set(excludeSets.filter { ids.contains($0.id) }.flatMap(\.patterns))
     let rest = lines.filter { !$0.isEmpty && !covered.contains($0) }
     return (ids, rest.isEmpty ? "" : rest.joined(separator: "\n") + "\n")
+}
+
+// MARK: Mirrors
+
+/// A further server that receives a copy of every snapshot after the backup to the main server.
+/// Stored one per line in ~/.config/snapdot/mirrors as "id|name|repository|server user" (read by the runner).
+struct Mirror: Identifiable, Equatable {
+    var id: String
+    var name = ""
+    var repository = ""
+    var restUser = ""
+
+    init(id: String = String(UUID().uuidString.prefix(8)).lowercased()) { self.id = id }
+
+    init?(line: Substring) {
+        let p = line.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+        guard p.count >= 3, !p[0].isEmpty else { return nil }
+        id = p[0]; name = p[1]; repository = p[2]; restUser = p.count > 3 ? p[3] : ""
+    }
+
+    // "|" separates the fields, so it is dropped from the values
+    var line: String { [id, name, repository, restUser].map { $0.replacingOccurrences(of: "|", with: "") }.joined(separator: "|") }
+
+    var displayName: String {
+        if !name.trimmingCharacters(in: .whitespaces).isEmpty { return name }
+        var c = Config(); c.repository = repository
+        return repository.isEmpty ? L("New mirror", "Neuer Spiegel") : c.target
+    }
 }

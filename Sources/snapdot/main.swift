@@ -136,6 +136,15 @@ if CommandLine.arguments.count >= 2 && CommandLine.arguments[1] == "--selftest" 
     // LED scanner
     check((0..<10).map { scanPosition(Double($0), 6) } == [0, 1, 2, 3, 4, 5, 4, 3, 2, 1], "led: the scanner reaches both ends, one column per step")
 
+    // mirrors
+    let n0 = 10_000_000.0
+    check(!mirrorDown(nil, now: n0), "mirror: nothing tried yet is not down")
+    check(mirrorDown(MirrorState(kind: "failed", at: n0, code: "exit:1", lastOK: n0 - 60), now: n0), "mirror: a failed copy is down")
+    check(!mirrorDown(MirrorState(kind: "skipped", at: n0, code: "unreachable", lastOK: n0 - 3600), now: n0), "mirror: briefly unreachable is not down")
+    check(mirrorDown(MirrorState(kind: "skipped", at: n0, code: "unreachable", lastOK: n0 - 4 * 86400), now: n0), "mirror: no copy for 4 days is down")
+    check(Mirror(line: "abc|Box|rest:https://h/x/|u")?.line == "abc|Box|rest:https://h/x/|u", "mirror: the stored line reads back unchanged")
+    check(withLogin("rest:https://h.example/x/", user: "u", password: "p/w+=") == "rest:https://u:p%2Fw%2B%3D@h.example/x/", "mirror: logins are built into the address, encoded")
+
     // explicit cleanup: exit() does not run defer blocks
     for k in [repoKey, restKey, pendingKey] { Keychain.delete(k) }
     try? FileManager.default.removeItem(at: dir)
@@ -203,15 +212,20 @@ if CommandLine.arguments.count >= 3 && CommandLine.arguments[1] == "--preview" {
     var sample = Config()
     sample.repository = "rest:http://nas.local:8000/user/mac"; sample.restUser = "user"
     sample.alternates = ["rest:https://backup.example.com/user/mac/"]
+    var sampleMirror = Mirror(id: "preview"); sampleMirror.name = "Storage Box"; sampleMirror.repository = "rest:https://storage.example.net/user/mac/"
+    sample.mirrors = [sampleMirror]
     sample.paths = ["~/Documents", "~/Music", "~/Pictures", "~/projects"]
     sample.excludes = "$HOME/Movies/Renders\n*.tmp\n"
-    for page in Page.allCases {
+    for name in Page.allCases.map(\.rawValue) + ["mirror"] {
+        let page = Page(rawValue: name)
+        FileHandle.standardError.write(Data("preview \(name)\n".utf8))
         for (look, appearance) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
             let vm = SettingsModel(preview: sample, status: .ok(snapshots: 42, last: Date().addingTimeInterval(-7 * 3600)))
             let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 860, height: 640), styleMask: [.borderless], backing: .buffered, defer: false)
             w.appearance = NSAppearance(named: appearance)
             // pages alone: the full window uses toolbar and sidebar materials that offscreen capture cannot render
             let pageView: AnyView = switch page {
+            case nil: AnyView(MirrorPage(vm: vm, id: "preview"))
             case .repository: AnyView(RepositoryPage(vm: vm))
             case .folders: AnyView(FoldersPage(vm: vm))
             case .schedule: AnyView(SchedulePage(vm: vm))
@@ -225,12 +239,12 @@ if CommandLine.arguments.count >= 3 && CommandLine.arguments[1] == "--preview" {
             w.alphaValue = 0
             w.setFrameOrigin(NSPoint(x: -20000, y: -20000))
             w.orderFrontRegardless()
-            RunLoop.main.run(until: Date().addingTimeInterval(page == .restore ? 5 : 0.6))   // let SwiftUI lay out and render (restore waits for restic)
+            RunLoop.main.run(until: Date().addingTimeInterval(page == .restore || page == nil ? 4 : 0.6))   // let SwiftUI lay out and render (restore waits for restic)
             let v = w.contentView!
             let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds)!
             v.cacheDisplay(in: v.bounds, to: rep)
             try! rep.representation(using: .png, properties: [:])!
-                .write(to: URL(fileURLWithPath: "\(CommandLine.arguments[2])/settings-\(page.rawValue)-\(look).png"))
+                .write(to: URL(fileURLWithPath: "\(CommandLine.arguments[2])/settings-\(name)-\(look).png"))
             w.close()
         }
     }

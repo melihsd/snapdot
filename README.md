@@ -19,6 +19,7 @@ brew install melihsd/tap/snapdot && snapdot
 - **Status at a glance.** A tiny 6 × 3 LED bar in the menu bar: it fills while a backup runs (a light sweeps across, the head LED pulses red), sits full after a backup and drains over three days, and blinks red when something failed.
 - **A proper menu.** Full LED panel with dot-matrix readout (`42%`, `7H`, `2D`, `ERR`), progress, transferred size, files, time remaining, target.
 - **Several addresses, one repository.** Add e.g. your home network address first and an internet or Tailscale address second; Snapdot uses the first that answers and shows the route (LAN, Tailscale, Internet) in the menu, settings and log. Each address shows a live ✓ / ✕; while a backup runs over the internet or Tailscale, the top-right LED of the bar turns orange. Click the server name on the repository card to rename it.
+- **Mirrors.** Add further servers under *Locations*: after every backup to the main server, Snapdot copies the new snapshots there with `restic copy` (same snapshots, read once, same history rules). Each mirror has its own page with an LED and status; if one is down (copy failed or none for 3 days), the bottom-right LED in the menu bar turns red. Rename servers in the sidebar by double-clicking.
 - **Smart excludes.** Switches for ready-made sets – macOS system files (caches, Trash, .DS_Store, Photos thumbnails), developer files (node_modules, virtualenvs, build caches, DerivedData) and Ableton analysis files – plus a field for your own patterns.
 - **Settings window in Finder style.** The repository is listed under *Locations* like an attached drive, with the live LED status where Finder shows the eject button; status, snapshots and latest backup in the same LED look as the menu; password show and renew behind Touch ID; folders, exclude patterns, schedule and retention.
 - **Browse and restore.** A Restore page with a folder tree of any snapshot (loaded as you expand), search by name, multi-select, and *Restore to …* or *Restore to Downloads*. Items land directly in the target folder, and existing files are never overwritten – on a name clash the restore goes into a new folder.
@@ -86,7 +87,7 @@ Snapdot manages it on the **Repository** page:
 |---|---|
 | Menu bar app | `~/.local/bin/snapdot` (launch agent `io.github.melihsd.snapdot.menubar`) |
 | Backup runner | `~/.local/bin/snapdot-backup` (launch agent `io.github.melihsd.snapdot.backup`, checks every 30 min) |
-| Settings | `~/.config/snapdot/config.env`, `paths`, `excludes` (your own patterns), `excludes-builtin` (generated from the switches) – plain files |
+| Settings | `~/.config/snapdot/config.env`, `paths`, `excludes` (your own patterns), `excludes-builtin` (generated from the switches), `mirrors` – plain files |
 | Passwords | Keychain items `snapdot-repo` and `snapdot-rest` |
 | State | `~/.local/state/snapdot/` (`status`, `progress`, `last-backup`) |
 | Log | `~/Library/Logs/snapdot.log` (readable in *Settings → Log*, every line timestamped) |

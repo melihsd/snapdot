@@ -4,8 +4,8 @@
 # skips when a rest: server is not reachable or the battery is low.
 # Writes "<state>|<epoch>|<pid>|<code>" to $STATE/status and restic's JSON progress to $STATE/progress.
 set -u
-CONF=~/.config/snapdot
-STATE=~/.local/state/snapdot; mkdir -p $STATE
+CONF=${SNAPDOT_CONF:-~/.config/snapdot}   # both overridable for the self-test
+STATE=${SNAPDOT_STATE:-~/.local/state/snapdot}; mkdir -p $STATE
 RESTIC=${RESTIC_BIN:-}
 for c in /opt/homebrew/bin/restic /usr/local/bin/restic /usr/bin/restic; do [[ -z $RESTIC && -x $c ]] && RESTIC=$c; done
 
@@ -22,8 +22,9 @@ source $CONF/config.env
 [[ -n ${RESTIC_REPOSITORY:-} && -n $RESTIC ]] || { status skipped noconfig; exit 0; }
 export RESTIC_REPOSITORY
 [[ -n ${RESTIC_REST_USERNAME:-} ]] && export RESTIC_REST_USERNAME
-pw=$(security find-generic-password -s snapdot-rest -w 2>/dev/null) && export RESTIC_REST_PASSWORD=$pw
-export RESTIC_PASSWORD_COMMAND="security find-generic-password -s snapdot-repo -w"
+KEY=${SNAPDOT_KEY_PREFIX:-snapdot}   # Keychain names; the self-test uses its own prefix
+pw=$(security find-generic-password -s $KEY-rest -w 2>/dev/null) && export RESTIC_REST_PASSWORD=$pw
+export RESTIC_PASSWORD_COMMAND="security find-generic-password -s $KEY-repo -w"
 
 if [[ -f $STATE/force || ${1:-} == --force ]]; then rm -f $STATE/force
 elif (( $(age_h $STATE/last-backup) < MIN_HOURS )); then exit 0; fi
@@ -99,6 +100,44 @@ else
     && notify "Backup fehlgeschlagen (Code $rc). Details im Protokoll." || notify "Backup failed (code $rc). See the log."
   exit $rc
 fi
+
+# Mirrors: copy the new snapshots to every further server listed in $CONF/mirrors ("id|name|repository|user").
+# Logins go into the repository URLs, because the main server and the mirror are used at the same time.
+urlenc() { print -rn -- "$1" | jq -sRr @uri; }
+withlogin() {   # repository user password
+  [[ $1 == rest:* && -n $2 && -n $3 ]] || { print -r -- "$1"; return; }
+  local url=${1#rest:}
+  print -r -- "rest:${url%%://*}://$(urlenc "$2"):$(urlenc "$3")@${url#*://}"
+}
+mirror_status() { print "$2|$(date +%s)|$3" > $STATE/mirror-$1; log "mirror $1 $2 $3"; }
+from=$(withlogin "$RESTIC_REPOSITORY" "${RESTIC_REST_USERNAME:-}" "${RESTIC_REST_PASSWORD:-}")
+mirrors=()
+[[ -f $CONF/mirrors ]] && while IFS= read -r l; do [[ -n $l ]] && mirrors+=("$l"); done < $CONF/mirrors
+for l in "${mirrors[@]}"; do
+  IFS="|" read -r mid mname mrepo muser <<< "$l"
+  [[ -n $mid && -n $mrepo ]] || continue
+  if [[ $mrepo == rest:* ]]; then
+    u=${mrepo#rest:}; b=${u%%://*}://${${u#*://}%%/*}
+    curl -s -o /dev/null --max-time 5 "$b/" || { mirror_status $mid skipped unreachable; continue; }
+  fi
+  mpw=$(security find-generic-password -s $KEY-mirror-$mid-rest -w 2>/dev/null)
+  mirror_status $mid running ""
+  (
+    unset RESTIC_REST_USERNAME RESTIC_REST_PASSWORD
+    export RESTIC_REPOSITORY=$(withlogin "$mrepo" "$muser" "$mpw") RESTIC_FROM_REPOSITORY=$from
+    export RESTIC_PASSWORD_COMMAND="security find-generic-password -s $KEY-mirror-$mid-repo -w"
+    export RESTIC_FROM_PASSWORD_COMMAND="security find-generic-password -s $KEY-repo -w"
+    $RESTIC copy < /dev/null 2>&1 | while IFS= read -r line; do print -r -- "$(stamp) $line"; done
+    mrc=${pipestatus[1]}
+    # the mirror keeps the same history as the main server
+    if (( mrc == 0 && $(age_h $STATE/last-prune) >= 168 )); then
+      $RESTIC forget --keep-daily $KEEP_DAILY --keep-weekly $KEEP_WEEKLY --keep-monthly $KEEP_MONTHLY --prune < /dev/null 2>&1 | while IFS= read -r line; do print -r -- "$(stamp) $line"; done
+    fi
+    exit $mrc
+  )
+  mrc=$?
+  if (( mrc == 0 )); then touch $STATE/mirror-$mid-ok; mirror_status $mid ok ""; else mirror_status $mid failed "exit:$mrc"; fi
+done
 
 if (( $(age_h $STATE/last-prune) >= 168 )); then
   log "prune starting"

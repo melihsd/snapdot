@@ -11,6 +11,7 @@ struct Model: Equatable {
     var rows: [Row] = []
     var badge = "--"               // dot-matrix text in the menu panel
     var route: String?             // address the last run used
+    var mirrorDown = false         // a mirror needs attention (bottom-right LED turns red)
 }
 
 func mtime(_ path: String) -> Double? {
@@ -95,6 +96,11 @@ func readModel(_ config: Config, now: Double = Date().timeIntervalSince1970) -> 
         if kind == "skipped" || kind == "warn" { m.rows.append(Row(label: L("Last run", "Zuletzt"), value: describe(code))) }
     }
     if m.mode != .idle, let last { m.rows.append(Row(label: L("Last backup", "Letztes Backup"), value: ago(now - last))) }
+    for mirror in config.mirrors {
+        let s = mirrorState(mirror.id), down = mirrorDown(s, now: now)
+        if down { m.mirrorDown = true }
+        m.rows.append(Row(label: L("Mirror", "Spiegel"), value: "\(mirror.displayName) · \(mirrorText(s, now: now))", tint: down ? ledRed : nil))
+    }
     if config.isSetUp {
         // the address the last run used (with several addresses: LAN, Tailscale or Internet)
         let route = read(stateDir + "/route").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -111,4 +117,49 @@ func nextBackupText(last: Double?, minHours: Int, running: Bool, now: Double = D
     guard let last else { return soon }
     let due = last + Double(minHours) * 3600
     return due <= now ? soon : L("In about \(duration(due - now))", "In etwa \(duration(due - now))")
+}
+
+// MARK: Mirrors
+
+/// What the runner wrote for a mirror: "<state>|<epoch>|<code>" in mirror-<id>, plus mirror-<id>-ok after a good copy.
+struct MirrorState { var kind: String; var at: Double; var code: String; var lastOK: Double? }
+
+func mirrorState(_ id: String) -> MirrorState? {
+    let p = read(stateDir + "/mirror-\(id)").trimmingCharacters(in: .whitespacesAndNewlines)
+        .split(separator: "|", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
+    guard p.count >= 2 else { return nil }
+    return MirrorState(kind: p[0], at: Double(p[1]) ?? 0, code: p.count > 2 ? p[2] : "", lastOK: mtime(stateDir + "/mirror-\(id)-ok"))
+}
+
+/// A mirror is "down" when its last copy failed or it got no copy for 3 days. Being unreachable for a while
+/// (e.g. while travelling) is not an alarm by itself.
+func mirrorDown(_ s: MirrorState?, now: Double = Date().timeIntervalSince1970) -> Bool {
+    guard let s else { return false }   // nothing tried yet
+    return s.kind == "failed" || now - (s.lastOK ?? 0) > 72 * 3600
+}
+
+func mirrorText(_ s: MirrorState?, now: Double = Date().timeIntervalSince1970) -> String {
+    guard let s else { return L("not copied yet", "noch nicht kopiert") }
+    switch s.kind {
+    case "running": return L("copying …", "kopiert …")
+    case "failed": return L("copy failed", "Kopie fehlgeschlagen")
+    default:
+        if let ok = s.lastOK { return (s.kind == "skipped" ? L("unreachable · ", "nicht erreichbar · ") : "") + L("copied \(ago(now - ok))", "kopiert \(ago(now - ok))") }
+        return L("unreachable", "nicht erreichbar")
+    }
+}
+
+/// LED picture for a mirror: full after a copy and draining over 3 days, blinking red when its copy failed.
+func mirrorPanelModel(_ s: MirrorState?, now: Double = Date().timeIntervalSince1970) -> Model {
+    var m = Model()
+    guard let s else { m.fill = nil; m.badge = "--"; return m }   // never copied: neutral, not a warning
+    switch s.kind {
+    case "running": m.mode = .running; m.fill = nil; m.badge = "--"
+    case "failed": m.mode = .failed; m.badge = "ERR"
+    default:
+        let age = s.lastOK.map { (now - $0) / 3600 } ?? 999
+        m.fill = max(0, 1 - age / 72)
+        m.badge = age < 1 ? "OK" : age < 48 ? "\(Int(age))H" : age < 999 ? "\(Int(age / 24))D" : "--"
+    }
+    return m
 }

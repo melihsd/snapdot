@@ -128,7 +128,12 @@ func checkRepo(_ c: Config) -> RepoStatus {
     if candidates.count > 1, !candidates.contains(where: { reachable($0) }) {
         return .error(L("No address answers right now – tried ", "Gerade antwortet keine Adresse – probiert: ") + candidates.map(routeText).joined(separator: ", "))
     }
-    let r = runSync(bin, ["snapshots", "--json", "--no-lock"], env: resticEnv(c), timeout: 60)
+    return snapshotStatus(bin, env: resticEnv(c))
+}
+
+/// Snapshot count and latest time of the repository the environment points to.
+func snapshotStatus(_ bin: String, env: [String: String]) -> RepoStatus {
+    let r = runSync(bin, ["snapshots", "--json", "--no-lock"], env: env, timeout: 60)
     if r.status == 15 { return unreachable }
     if r.status == 0 {
         let snaps = (try? JSONDecoder().decode([Snapshot].self, from: Data(r.out.utf8))) ?? []
@@ -349,4 +354,42 @@ func repoPath(_ repo: String) -> String? {
     guard repo.hasPrefix("rest:"), let u = URL(string: String(repo.dropFirst(5))), u.host != nil else { return nil }
     let p = u.path.isEmpty ? "/" : u.path
     return p.hasSuffix("/") ? p : p + "/"
+}
+
+// MARK: Mirrors
+
+/// "rest:https://host/path/" with the login built in ("rest:https://user:pass@host/path/"). Copying talks to two
+/// servers at once, and restic's RESTIC_REST_USERNAME/PASSWORD can only hold one login.
+func withLogin(_ repo: String, user: String, password: String?) -> String {
+    guard repo.hasPrefix("rest:"), !user.isEmpty, let password,
+          var parts = URLComponents(string: String(repo.dropFirst(5))) else { return repo }
+    parts.percentEncodedUser = user.addingPercentEncoding(withAllowedCharacters: .urlUserAllowed)
+    parts.percentEncodedPassword = password.addingPercentEncoding(withAllowedCharacters: .alphanumerics)
+    return "rest:" + (parts.string ?? String(repo.dropFirst(5)))
+}
+
+/// Environment for restic commands against a mirror.
+func mirrorEnv(_ m: Mirror) -> [String: String] {
+    var e = ProcessInfo.processInfo.environment
+    e["RESTIC_REPOSITORY"] = withLogin(m.repository, user: m.restUser, password: Keychain.get(mirrorRestKey(m.id)))
+    e["RESTIC_REST_USERNAME"] = nil; e["RESTIC_REST_PASSWORD"] = nil
+    e["RESTIC_PASSWORD_COMMAND"] = "/usr/bin/security find-generic-password -s \(mirrorRepoKey(m.id)) -w"
+    return e
+}
+
+func checkMirror(_ m: Mirror) -> RepoStatus {
+    guard let bin = resticBin else { return .error(L("restic not found", "restic nicht gefunden")) }
+    guard !m.repository.isEmpty else { return .error(L("No address set", "Keine Adresse eingetragen")) }
+    guard reachable(m.repository) else { return .error(L("Does not answer right now", "Antwortet gerade nicht")) }
+    return snapshotStatus(bin, env: mirrorEnv(m))
+}
+
+/// Creates the mirror's repository with the main repository's chunker settings, so copies deduplicate.
+func initMirror(_ c: Config, _ m: Mirror) -> RepoStatus {
+    guard let bin = resticBin else { return checkMirror(m) }
+    var env = mirrorEnv(m)
+    env["RESTIC_FROM_REPOSITORY"] = withLogin(activeRepository(c), user: c.restUser, password: Keychain.get(restKey))
+    env["RESTIC_FROM_PASSWORD_COMMAND"] = "/usr/bin/security find-generic-password -s \(repoKey) -w"
+    let r = runSync(bin, ["init", "--copy-chunker-params"], env: env, timeout: 120)
+    return r.status == 0 ? checkMirror(m) : .error(lastLine(r.err, "restic init: exit \(r.status)"))
 }

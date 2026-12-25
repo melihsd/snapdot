@@ -23,7 +23,10 @@ final class SettingsModel: ObservableObject {
     @Published var changing = false
     @Published var changeError: String?
     var previewModel: Model?   // set only for screenshots
-    @Published var page: Page? = .repository
+    // sidebar selection: a page's raw value, or "mirror:<id>" for a mirror
+    @Published var selection: String? = Page.repository.rawValue
+    var page: Page? { get { selection.flatMap(Page.init(rawValue:)) } set { selection = newValue?.rawValue } }
+    @Published var checks = 0        // counts status refreshes, so the address checks run again with them
     @Published var route: String?   // the address the last check used
     var messageTarget = "repo"      // which password field the save message belongs to: "repo" or "rest"
 
@@ -70,6 +73,7 @@ final class SettingsModel: ObservableObject {
             let s = refusal == nil ? (next ?? checkRepo)(c) : RepoStatus.unknown
             DispatchQueue.main.async {
                 self.route = route
+                self.checks += 1
                 if mustVerify && refusal == nil { self.repoPassword = "" }
                 self.message = refusal.map { L("Not saved: ", "Nicht gespeichert: ") + $0 } ?? L("Saved", "Gespeichert")
                 self.status = s
@@ -175,25 +179,42 @@ struct SettingsView: View {
     // page name as window title, actions in the unified toolbar.
     var body: some View {
         NavigationSplitView(columnVisibility: $columns) {
-            List(selection: $vm.page) {
+            List(selection: $vm.selection) {
                 Section(L("Locations", "Orte")) {
                     HStack {
-                        Label(vm.config.isSetUp ? (vm.config.name.isEmpty ? driveName : vm.config.name) : L("Repository", "Repository"), systemImage: "externaldrive.fill")
+                        RenamableLabel(name: $vm.config.name, placeholder: vm.config.isSetUp ? driveName : L("Repository", "Repository"), icon: "externaldrive.fill")
                         Spacer()
                         // where Finder shows the eject button: the live LED status
                         TimelineView(.periodic(from: .now, by: 1.0 / 3)) { ctx in
                             Image(nsImage: barImage(vm.previewModel ?? readModel(vm.config), t: ctx.date.timeIntervalSinceReferenceDate))
                         }
                     }
-                    .tag(Page.repository)
+                    .tag(Page.repository.rawValue)
+                    ForEach(vm.config.mirrors) { mirror in
+                        HStack {
+                            RenamableLabel(name: Binding(
+                                get: { vm.config.mirrors.first { $0.id == mirror.id }?.name ?? "" },
+                                set: { n in if let i = vm.config.mirrors.firstIndex(where: { $0.id == mirror.id }) { vm.config.mirrors[i].name = n } }),
+                                placeholder: mirror.displayName, icon: "externaldrive")
+                            Spacer()
+                            TimelineView(.periodic(from: .now, by: 1.0 / 3)) { ctx in
+                                Image(nsImage: barImage(mirrorPanelModel(mirrorState(mirror.id)), t: ctx.date.timeIntervalSinceReferenceDate))
+                            }
+                        }
+                        .tag("mirror:" + mirror.id)
+                    }
+                    Button { let m = Mirror(); vm.config.mirrors.append(m); vm.selection = "mirror:" + m.id } label: {
+                        Label(L("Add mirror …", "Spiegel hinzufügen …"), systemImage: "plus")
+                    }
+                    .buttonStyle(.borderless).foregroundStyle(.secondary)
                 }
                 Section(L("Backup", "Backup")) {
-                    Label(Page.folders.title, systemImage: Page.folders.icon).tag(Page.folders)
-                    Label(Page.schedule.title, systemImage: Page.schedule.icon).tag(Page.schedule)
+                    Label(Page.folders.title, systemImage: Page.folders.icon).tag(Page.folders.rawValue)
+                    Label(Page.schedule.title, systemImage: Page.schedule.icon).tag(Page.schedule.rawValue)
                 }
                 Section(L("History", "Verlauf")) {
-                    Label(Page.restore.title, systemImage: Page.restore.icon).tag(Page.restore)
-                    Label(Page.log.title, systemImage: Page.log.icon).tag(Page.log)
+                    Label(Page.restore.title, systemImage: Page.restore.icon).tag(Page.restore.rawValue)
+                    Label(Page.log.title, systemImage: Page.log.icon).tag(Page.log.rawValue)
                 }
             }
             .listStyle(.sidebar)
@@ -208,17 +229,21 @@ struct SettingsView: View {
             .navigationSplitViewColumnWidth(min: 190, ideal: 210, max: 260)
         } detail: {
             let p = vm.page ?? .repository
+            let mirrorIndex = vm.selection.flatMap { sel in vm.config.mirrors.firstIndex { "mirror:" + $0.id == sel } }
             Group {
-                switch p {
-                case .repository: RepositoryPage(vm: vm)
-                case .folders: FoldersPage(vm: vm)
-                case .schedule: SchedulePage(vm: vm)
-                case .log: LogPage()
-                case .restore: RestorePage(config: vm.config)
+                if let i = mirrorIndex { MirrorPage(vm: vm, id: vm.config.mirrors[i].id).id(vm.config.mirrors[i].id) }
+                else {
+                    switch p {
+                    case .repository: RepositoryPage(vm: vm)
+                    case .folders: FoldersPage(vm: vm)
+                    case .schedule: SchedulePage(vm: vm)
+                    case .log: LogPage()
+                    case .restore: RestorePage(config: vm.config)
+                    }
                 }
             }
             .formStyle(.grouped)
-            .navigationTitle(p.title)
+            .navigationTitle(mirrorIndex.map { vm.config.mirrors[$0].displayName } ?? p.title)
             .toolbar {
                 // like Finder: brings a collapsed sidebar back (it can also be dragged closed)
                 ToolbarItem(placement: .navigation) {
@@ -310,14 +335,14 @@ struct RepositoryPage: View {
             Section {
                 AddressRow(label: L("Address", "Adresse"), repo: $vm.config.repository,
                            prompt: "rest:http://nas.local:8000/user/mac", onRemove: nil,
-                           active: !vm.config.alternates.isEmpty && vm.route == vm.config.repository)
+                           active: !vm.config.alternates.isEmpty && vm.route == vm.config.repository, refresh: vm.checks)
                 ForEach(vm.config.alternates.indices, id: \.self) { i in
                     AddressRow(label: L("Then try", "Dann versuchen"), repo: Binding(
                         get: { vm.config.alternates.indices.contains(i) ? vm.config.alternates[i] : "" },
                         set: { if vm.config.alternates.indices.contains(i) { vm.config.alternates[i] = $0 } }),
                                prompt: "rest:https://backup.example.com/user/mac",
                                onRemove: { vm.config.alternates.remove(at: i) }, primary: vm.config.repository,
-                               active: vm.config.alternates.indices.contains(i) && vm.route == vm.config.alternates[i])
+                               active: vm.config.alternates.indices.contains(i) && vm.route == vm.config.alternates[i], refresh: vm.checks)
                 }
                 Button(L("Add another address …", "Weitere Adresse hinzufügen …")) { vm.config.alternates.append("") }
                 TextField(L("Server user", "Server-Benutzer"), text: $vm.config.restUser, prompt: Text(L("optional", "optional")))
@@ -358,29 +383,9 @@ struct DriveCard: View {
                     }
                 }
             }
-            HStack(alignment: .center, spacing: 10) {
-                ZStack(alignment: .bottomTrailing) {
-                    Image(systemName: "externaldrive.fill").font(.system(size: 24)).foregroundStyle(.secondary)
-                    StatusIcon(status: vm.status).font(.system(size: 11))
-                        .background(Circle().fill(Color(nsColor: .controlBackgroundColor)).padding(-1.5))
-                        .offset(x: 4, y: 3)
-                }
-                .frame(width: 34)
-                .frame(maxHeight: .infinity)   // as tall as name + status, so the icon sits centred next to both lines
-                VStack(alignment: .leading, spacing: 1) {
-                    if vm.config.isSetUp {
-                        // looks like a title, click to rename; empty shows the address
-                        TextField("", text: $vm.config.name, prompt: Text(vm.config.target))
-                            .textFieldStyle(.plain).font(.system(size: 13, weight: .semibold))
-                            .help(L("Click to give the server a name", "Klicken, um dem Server einen Namen zu geben"))
-                    } else {
-                        Text(L("No repository connected", "Kein Repository verbunden")).font(.system(size: 13, weight: .semibold))
-                    }
-                    Text(statusText).font(.system(size: 11))
-                        .foregroundStyle(isError ? Color(nsColor: ledRed) : .secondary).lineLimit(2)
-                }
-            }
-            .fixedSize(horizontal: false, vertical: true)
+            // the server is named in the sidebar; here only the connection status
+            Text(statusText).font(.system(size: 12))
+                .foregroundStyle(isError ? Color(nsColor: ledRed) : .secondary).lineLimit(2)
             Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 4) {
                 ForEach(rows, id: \.label) { r in
                     GridRow {
@@ -875,6 +880,7 @@ struct AddressRow: View {
     let onRemove: (() -> Void)?
     var primary: String? = nil   // set for further addresses: they must reach the same repository path
     var active = false           // this is the address Snapdot uses right now
+    var refresh = 0              // changes when the status was refreshed: check again
     @State private var answers: Bool?
     @FocusState private var focused: Bool
 
@@ -924,7 +930,7 @@ struct AddressRow: View {
             }
         }
         // checked when the page opens and shortly after the address was edited
-        .task(id: trimmed) {
+        .task(id: "\(trimmed)#\(refresh)") {
             answers = nil
             guard !trimmed.isEmpty else { return }
             try? await Task.sleep(for: .milliseconds(700))

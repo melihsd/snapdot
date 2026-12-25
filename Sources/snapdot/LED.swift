@@ -36,12 +36,14 @@ func drawBar(_ m: Model, t: Double, fg: NSColor) {
         case .idle:
             if Double(c) < floor(lit) { alpha = 0.9 } else if Double(c) < lit { alpha = 0.35 + 0.55 * (lit - floor(lit)) }
             if (m.fill ?? 0) < 1.0 / 3 && Double(c) < lit { color = ledRed }
-            if (m.fill ?? 0) == 0 && c == 0 { color = ledRed; alpha = 1 }
+            if m.fill == 0 && c == 0 { color = ledRed; alpha = 1 }
         }
         for r in 0..<barRows {
             // backing up over the internet or Tailscale: the top-right LED stays orange (mobile data, slower);
             // the red scanner still passes through that column in the rows below
             if c == barCols - 1, r == barRows - 1, let route = remoteRoute(m) { routeColor(route).setFill() }
+            // a mirror is down: the bottom-right LED turns red (the whole bar blinks red only for the main server)
+            else if c == barCols - 1, r == 0, m.mirrorDown, m.mode != .failed { ledRed.setFill() }
             else { color.withAlphaComponent(alpha).setFill() }
             NSBezierPath(ovalIn: NSRect(x: CGFloat(c) * (barDot + barGap), y: CGFloat(r) * (barDot + barGap), width: barDot, height: barDot)).fill()
         }
@@ -101,7 +103,7 @@ func drawPanel(_ m: Model, t: Double, fg: NSColor, origin: NSPoint) {
         }
         x += 6
     }
-    let warn = m.mode == .failed || (m.mode == .idle && (m.fill ?? 0) < 1.0 / 3)
+    let warn = m.mode == .failed || (m.mode == .idle && (m.fill.map { $0 < 1.0 / 3 } ?? false))
     let blinkOff = m.mode == .failed && Int(t) % 2 == 1
     let lit = (m.fill ?? 0) * Double(pCols)
 

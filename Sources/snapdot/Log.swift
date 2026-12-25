@@ -145,6 +145,17 @@ func parseLog(_ text: String) -> [LogRun] {
             add(entry(rest.contains("skipped") ? .warning : .info, L("iCloud", "iCloud"), rest, raw: trimmed))
         case "route":
             flushPlain(); add(entry(.info, L("Via \(routeText(rest))", "Über \(routeText(rest))"), raw: trimmed))
+        case "mirror":
+            // "mirror <id> <ok|running|skipped|failed> <code>" from the runner
+            flushPlain()
+            let f = rest.split(separator: " ", maxSplits: 2).map(String.init)
+            let name = Config.load().mirrors.first { $0.id == f.first }?.displayName ?? (f.first ?? "")
+            switch f.count > 1 ? f[1] : "" {
+            case "ok": add(entry(.success, L("Mirror \(name): copied", "Spiegel \(name): kopiert"), raw: trimmed))
+            case "running": add(entry(.info, L("Mirror \(name): copying …", "Spiegel \(name): kopiere …"), raw: trimmed))
+            case "skipped": add(entry(.info, L("Mirror \(name): not reachable, skipped", "Spiegel \(name): nicht erreichbar, übersprungen"), raw: trimmed))
+            default: add(entry(.error, L("Mirror \(name): copy failed", "Spiegel \(name): Kopie fehlgeschlagen"), f.count > 2 ? describe(f[2]) : "", raw: trimmed))
+            }
         case "prune":
             flushPlain(); add(entry(.info, L("Cleaning up old snapshots", "Alte Stände werden aufgeräumt"), raw: trimmed))
         default:
