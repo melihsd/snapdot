@@ -5,7 +5,7 @@ let confDir = home + "/.config/snapdot"
 let stateDir = home + "/.local/state/snapdot"
 let logPath = home + "/Library/Logs/snapdot.log"
 let backupLabel = "io.github.melihsd.snapdot.backup"
-let appVersion = "0.2.0"
+let appVersion = "0.3.0"
 let projectURL = URL(string: "https://github.com/melihsd/snapdot")!
 // Keychain services. The prefix is only changed by the self-test, so it never touches the real entries.
 var keyPrefix = "snapdot"
@@ -21,6 +21,7 @@ struct Config: Equatable {
     var repository = "", restUser = ""
     var minHours = 20, keepDaily = 7, keepWeekly = 4, keepMonthly = 12
     var icloudDownload = true   // download iCloud files that exist only in the cloud before backing them up
+    var onBattery = true        // also back up on battery (above 20 %)
     var paths: [String] = []
     var excludes = ""
 
@@ -36,6 +37,7 @@ struct Config: Equatable {
         c.keepWeekly = Int(env["KEEP_WEEKLY"] ?? "") ?? c.keepWeekly
         c.keepMonthly = Int(env["KEEP_MONTHLY"] ?? "") ?? c.keepMonthly
         c.icloudDownload = env["ICLOUD_DOWNLOAD"].map { $0 != "0" } ?? c.icloudDownload
+        c.onBattery = env["ALLOW_BATTERY"].map { $0 != "0" } ?? c.onBattery
         c.paths = read(confDir + "/paths").split(separator: "\n")
             .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         c.excludes = read(confDir + "/excludes")
@@ -53,6 +55,7 @@ struct Config: Equatable {
         KEEP_WEEKLY=\(keepWeekly)
         KEEP_MONTHLY=\(keepMonthly)
         ICLOUD_DOWNLOAD=\(icloudDownload ? 1 : 0)
+        ALLOW_BATTERY=\(onBattery ? 1 : 0)
 
         """
         try env.write(toFile: confDir + "/config.env", atomically: true, encoding: .utf8)

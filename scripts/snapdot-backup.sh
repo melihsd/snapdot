@@ -1,5 +1,5 @@
 #!/bin/zsh
-# snapdot backup runner. Started by launchd every 2 hours.
+# snapdot backup runner. Started by launchd every 30 minutes.
 # Runs at most once per MIN_HOURS (or immediately when the menu asks via the "force" file),
 # skips when a rest: server is not reachable or the battery is low.
 # Writes "<state>|<epoch>|<pid>|<code>" to $STATE/status and restic's JSON progress to $STATE/progress.
@@ -17,7 +17,7 @@ status() { print "$1|$(date +%s)|$$|$2" > $STATE/status; log "$1 $2"; }
 notify() { osascript -e "display notification \"$1\" with title \"Snapdot\" sound name \"Basso\""; }
 
 [[ -f $CONF/config.env ]] || { status skipped noconfig; exit 0; }
-MIN_HOURS=20 KEEP_DAILY=7 KEEP_WEEKLY=4 KEEP_MONTHLY=12 MIN_BATTERY=20 ICLOUD_DOWNLOAD=1
+MIN_HOURS=20 KEEP_DAILY=7 KEEP_WEEKLY=4 KEEP_MONTHLY=12 MIN_BATTERY=20 ICLOUD_DOWNLOAD=1 ALLOW_BATTERY=1
 source $CONF/config.env
 [[ -n ${RESTIC_REPOSITORY:-} && -n $RESTIC ]] || { status skipped noconfig; exit 0; }
 export RESTIC_REPOSITORY
@@ -38,7 +38,10 @@ if [[ $RESTIC_REPOSITORY == rest:* ]]; then
   curl -s -o /dev/null --max-time 5 "$base/" || { status skipped unreachable; exit 0; }
 fi
 batt=$(pmset -g batt)
-if [[ $batt != *"AC Power"* && $batt == *%* ]] && (( ${${batt##*	}%%%*} < MIN_BATTERY )); then status skipped battery; exit 0; fi
+if [[ $batt != *"AC Power"* && $batt == *%* ]]; then
+  [[ $ALLOW_BATTERY == 1 ]] || { status skipped nopower; exit 0; }
+  (( ${${batt##*	}%%%*} < MIN_BATTERY )) && { status skipped battery; exit 0; }
+fi
 
 status running ""
 $RESTIC unlock >/dev/null 2>&1   # removes only stale locks left by crashed runs

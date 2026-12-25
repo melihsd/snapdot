@@ -837,23 +837,59 @@ struct FoldersPage: View {
 
 struct SchedulePage: View {
     @ObservedObject var vm: SettingsModel
+    @State private var custom = false
+
+    /// Minimum hours between backups. Slightly under the nominal interval, so a backup
+    /// a little early the next day still counts (the runner checks every 30 minutes).
+    static let presets: [(hours: Int, title: String)] = [
+        (1, L("Every hour", "Stündlich")),
+        (4, L("Every 4 hours", "Alle 4 Stunden")),
+        (10, L("Twice a day", "Zweimal am Tag")),
+        (20, L("Once a day", "Einmal am Tag")),
+        (160, L("Once a week", "Einmal pro Woche")),
+    ]
+
     var body: some View {
+        let h = vm.config.minHours
         Form {
             Section {
-                Stepper(value: $vm.config.minHours, in: 1...168) {
-                    LabeledContent(L("Back up at most every", "Höchstens alle"), value: L("\(vm.config.minHours) h", "\(vm.config.minHours) Std"))
+                Picker(L("Back up", "Sichern"), selection: Binding(
+                    get: { custom ? 0 : h },
+                    set: { if $0 == 0 { custom = true } else { custom = false; vm.config.minHours = $0 } })) {
+                    ForEach(Self.presets, id: \.hours) { Text($0.title).tag($0.hours) }
+                    Divider()
+                    Text(L("Custom …", "Eigene …")).tag(0)
                 }
-            } footer: {
-                Text(L("Checked every 2 hours. A backup only starts when the server is reachable and the battery is above 20 %.",
-                       "Wird alle 2 Stunden geprüft. Ein Backup startet nur, wenn der Server erreichbar ist und der Akku über 20 % liegt."))
+                if custom {
+                    Stepper(value: $vm.config.minHours, in: 1...168) {
+                        LabeledContent(L("At most every", "Höchstens alle"), value: L("\(h) h", "\(h) Std"))
+                    }
+                }
+                Toggle(L("Also on battery (above 20 %)", "Auch im Akkubetrieb (über 20 %)"), isOn: $vm.config.onBattery)
+                LabeledContent(L("Next backup", "Nächstes Backup"),
+                               value: nextBackupText(last: mtime(stateDir + "/last-backup"), minHours: h, running: vm.backupRunning))
+            } header: { Text(L("Backups", "Backups")) } footer: {
+                Text(L("Snapdot checks every 30 minutes. A backup only starts when the server is reachable – away from home it simply waits and catches up later.",
+                       "Snapdot prüft alle 30 Minuten. Ein Backup startet nur, wenn der Server erreichbar ist – unterwegs wartet es einfach und holt es später nach."))
                     .font(.footnote).foregroundStyle(.secondary)
             }
-            Section(L("Keep snapshots", "Stände behalten")) {
-                Stepper(value: $vm.config.keepDaily, in: 1...90) { LabeledContent(L("Daily", "Täglich"), value: "\(vm.config.keepDaily)") }
-                Stepper(value: $vm.config.keepWeekly, in: 0...104) { LabeledContent(L("Weekly", "Wöchentlich"), value: "\(vm.config.keepWeekly)") }
-                Stepper(value: $vm.config.keepMonthly, in: 0...120) { LabeledContent(L("Monthly", "Monatlich"), value: "\(vm.config.keepMonthly)") }
+            Section {
+                Stepper(value: $vm.config.keepDaily, in: 1...90) {
+                    LabeledContent(L("Every day, for", "Jeden Tag, für"), value: L("\(vm.config.keepDaily) days", "\(vm.config.keepDaily) Tage"))
+                }
+                Stepper(value: $vm.config.keepWeekly, in: 0...104) {
+                    LabeledContent(L("Every week, for", "Jede Woche, für"), value: L("\(vm.config.keepWeekly) weeks", "\(vm.config.keepWeekly) Wochen"))
+                }
+                Stepper(value: $vm.config.keepMonthly, in: 0...120) {
+                    LabeledContent(L("Every month, for", "Jeden Monat, für"), value: L("\(vm.config.keepMonthly) months", "\(vm.config.keepMonthly) Monate"))
+                }
+            } header: { Text(L("History", "Verlauf")) } footer: {
+                Text(L("One snapshot per period is kept; older ones are removed once a week. More history needs more space on the server.",
+                       "Pro Zeitraum bleibt ein Stand erhalten; ältere werden einmal pro Woche entfernt. Mehr Verlauf braucht mehr Platz auf dem Server."))
+                    .font(.footnote).foregroundStyle(.secondary)
             }
         }
+        .onAppear { custom = !Self.presets.contains { $0.hours == vm.config.minHours } }
     }
 }
 

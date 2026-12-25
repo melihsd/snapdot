@@ -43,7 +43,7 @@ func installAgents() -> Int32 {
     try? FileManager.default.createDirectory(atPath: confDir, withIntermediateDirectories: true)
     let jobs = [
         ("backup", plist("backup", ["/bin/zsh", dir + "/snapdot-backup"], """
-          <key>StartInterval</key><integer>7200</integer>
+          <key>StartInterval</key><integer>1800</integer>
           <key>RunAtLoad</key><true/>
           <key>LowPriorityIO</key><true/>
           <key>Nice</key><integer>10</integer>

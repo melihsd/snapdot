@@ -92,6 +92,12 @@ if CommandLine.arguments.count >= 2 && CommandLine.arguments[1] == "--selftest" 
     check(runs.last?.entries.last?.date == runs.last?.entries.first?.date, "log: lines without a timestamp inherit the previous one")
     check(run2.entries.filter { $0.detail.contains("keep 1 snapshots") && $0.title.contains("1") }.count == 1, "log: restic forget output becomes one cleanup entry")
 
+    // schedule
+    let t0 = 1_000_000.0
+    check(nextBackupText(last: nil, minHours: 20, running: false, now: t0).contains("30"), "schedule: no backup yet means the next check")
+    check(nextBackupText(last: t0 - 21 * 3600, minHours: 20, running: false, now: t0).contains("30"), "schedule: overdue means the next check")
+    check(nextBackupText(last: t0 - 2 * 3600, minHours: 20, running: false, now: t0).contains("18"), "schedule: 2 h after a backup, the next is in about 18 h")
+
     // explicit cleanup: exit() does not run defer blocks
     for k in [repoKey, restKey, pendingKey] { Keychain.delete(k) }
     try? FileManager.default.removeItem(at: dir)

@@ -31,6 +31,7 @@ func describe(_ code: String) -> String {
     switch code {
     case "unreachable": return L("Server not reachable (not on the home network?)", "Server nicht erreichbar (nicht im Heimnetz?)")
     case "battery": return L("Battery too low", "Akku zu schwach")
+    case "nopower": return L("Waiting for the power adapter", "Wartet auf das Netzteil")
     case "noconfig": return L("Not set up yet", "Noch nicht eingerichtet")
     case "nopaths": return L("No folders selected", "Keine Ordner ausgewählt")
     case "partial": return L("Some files could not be read (see log)", "Einige Dateien waren nicht lesbar (siehe Protokoll)")
@@ -95,4 +96,13 @@ func readModel(_ config: Config, now: Double = Date().timeIntervalSince1970) -> 
     if m.mode != .idle, let last { m.rows.append(Row(label: L("Last backup", "Letztes Backup"), value: ago(now - last))) }
     if config.isSetUp { m.rows.append(Row(label: L("Target", "Ziel"), value: config.target)) }
     return m
+}
+
+/// Roughly when the next backup starts, for the schedule page (the runner checks every 30 minutes).
+func nextBackupText(last: Double?, minHours: Int, running: Bool, now: Double = Date().timeIntervalSince1970) -> String {
+    if running { return L("Running now", "Läuft gerade") }
+    let soon = L("At the next check (within 30 min)", "Bei der nächsten Prüfung (in max. 30 Min)")
+    guard let last else { return soon }
+    let due = last + Double(minHours) * 3600
+    return due <= now ? soon : L("In about \(duration(due - now))", "In etwa \(duration(due - now))")
 }
