@@ -98,6 +98,12 @@ if CommandLine.arguments.count >= 2 && CommandLine.arguments[1] == "--selftest" 
     check(nextBackupText(last: t0 - 21 * 3600, minHours: 20, running: false, now: t0).contains("30"), "schedule: overdue means the next check")
     check(nextBackupText(last: t0 - 2 * 3600, minHours: 20, running: false, now: t0).contains("18"), "schedule: 2 h after a backup, the next is in about 18 h")
 
+    // exclude sets
+    let migrated = migrateExcludes(".DS_Store\nnode_modules\n*.asd\n$HOME/Pictures/Photos Library.photoslibrary/resources/derivatives\n")
+    check(migrated.ids == ["mac", "dev", "audio"], "excludes: old patterns switch on the matching sets")
+    check(migrated.custom == "$HOME/Pictures/Photos Library.photoslibrary/resources/derivatives\n", "excludes: lines covered by a set leave the own patterns")
+    check(migrateExcludes("# just a note\n").ids.isEmpty, "excludes: unrelated text switches nothing on")
+
     // explicit cleanup: exit() does not run defer blocks
     for k in [repoKey, restKey, pendingKey] { Keychain.delete(k) }
     try? FileManager.default.removeItem(at: dir)
@@ -144,7 +150,7 @@ if CommandLine.arguments.count >= 3 && CommandLine.arguments[1] == "--preview" {
     var sample = Config()
     sample.repository = "rest:http://nas.local:8000/user/mac"; sample.restUser = "user"
     sample.paths = ["~/Documents", "~/Music", "~/Pictures", "~/projects"]
-    sample.excludes = "node_modules\n.venv\n$HOME/Library/Caches\n"
+    sample.excludes = "$HOME/Movies/Renders\n*.tmp\n"
     for page in Page.allCases {
         for (look, appearance) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
             let vm = SettingsModel(preview: sample, status: .ok(snapshots: 42, last: Date().addingTimeInterval(-7 * 3600)))

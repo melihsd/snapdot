@@ -1,9 +1,2 @@
-.DS_Store
-.Spotlight-V100
-.fseventsd
-.Trashes
-node_modules
-.venv
-.next
-*.asd
-$HOME/Library/Caches
+# Your own exclude patterns, one per line (restic syntax), e.g.
+# $HOME/Movies/Renders

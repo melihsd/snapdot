@@ -64,6 +64,7 @@ done
 icloud_skip=$(wc -l < $STATE/icloud-excludes | tr -d " ")
 (( icloud_skip )) && log "icloud $icloud_skip files are only in iCloud and are skipped this time"
 excl=(); [[ -f $CONF/excludes ]] && excl=(--exclude-file $CONF/excludes)
+[[ -f $CONF/excludes-builtin ]] && excl+=(--exclude-file $CONF/excludes-builtin)   # switches in Settings → Folders
 (( icloud_skip )) && excl+=(--exclude-file $STATE/icloud-excludes)
 rm -f $STATE/progress
 # caffeinate keeps the Mac awake while restic runs; JSON status lines go to $STATE/progress,

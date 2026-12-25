@@ -18,6 +18,7 @@ brew install melihsd/tap/snapdot && snapdot
 - **Runs by itself.** Pick how often – every hour, every 4 hours, twice a day, daily, weekly or custom – and the settings show when the next backup is due. A launchd job checks every 30 minutes and backs up only when your server is reachable (and, if you like, only on the power adapter). Interrupted runs simply continue next time (restic deduplicates).
 - **Status at a glance.** A tiny 6 × 3 LED bar in the menu bar: it fills while a backup runs (a light sweeps across, the head LED pulses red), sits full after a backup and drains over three days, and blinks red when something failed.
 - **A proper menu.** Full LED panel with dot-matrix readout (`42%`, `7H`, `2D`, `ERR`), progress, transferred size, files, time remaining, target.
+- **Smart excludes.** Switches for ready-made sets – macOS system files (caches, Trash, .DS_Store, Photos thumbnails), developer files (node_modules, virtualenvs, build caches, DerivedData) and Ableton analysis files – plus a field for your own patterns.
 - **Settings window in Finder style.** The repository is listed under *Locations* like an attached drive, with the live LED status where Finder shows the eject button; status, snapshots and latest backup in the same LED look as the menu; password show and renew behind Touch ID; folders, exclude patterns, schedule and retention.
 - **Search and restore.** The search field in the toolbar finds files in your latest backup; restore a file with one click (or double-click) into `Downloads/Restored (Snapdot)` and it opens in Finder.
 - **Readable log.** Every run as a section with result and duration, monospaced timecodes, filter by warnings or errors, full-text search, identical file problems collapsed into one row (e.g. "116 × Only in iCloud"), right-click to copy or reveal a file.
@@ -84,7 +85,7 @@ Snapdot manages it on the **Repository** page:
 |---|---|
 | Menu bar app | `~/.local/bin/snapdot` (launch agent `io.github.melihsd.snapdot.menubar`) |
 | Backup runner | `~/.local/bin/snapdot-backup` (launch agent `io.github.melihsd.snapdot.backup`, checks every 30 min) |
-| Settings | `~/.config/snapdot/config.env`, `paths`, `excludes` – plain files, editable by hand |
+| Settings | `~/.config/snapdot/config.env`, `paths`, `excludes` (your own patterns), `excludes-builtin` (generated from the switches) – plain files |
 | Passwords | Keychain items `snapdot-repo` and `snapdot-rest` |
 | State | `~/.local/state/snapdot/` (`status`, `progress`, `last-backup`) |
 | Log | `~/Library/Logs/snapdot.log` (readable in *Settings → Log*, every line timestamped) |

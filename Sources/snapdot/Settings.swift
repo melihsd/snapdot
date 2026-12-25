@@ -824,11 +824,31 @@ struct FoldersPage: View {
                     .font(.footnote).foregroundStyle(.secondary)
             }
             Section {
+                ForEach(excludeSets) { set in
+                    Toggle(isOn: Binding(
+                        get: { vm.config.excludeSetIDs.contains(set.id) },
+                        set: { on in
+                            vm.config.excludeSetIDs.removeAll { $0 == set.id }
+                            if on { vm.config.excludeSetIDs.append(set.id) }
+                        })) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(set.title)
+                            Text(set.detail).font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
+                    .help(set.patterns.joined(separator: "\n"))   // hover shows the exact patterns
+                }
+            } header: { Text(L("Skip automatically", "Automatisch überspringen")) } footer: {
+                Text(L("Things that can be recreated and only take up space. Folders with a CACHEDIR.TAG (e.g. Rust's target) are always skipped.",
+                       "Dinge, die sich neu erzeugen lassen und nur Platz kosten. Ordner mit CACHEDIR.TAG (z. B. target bei Rust) werden immer übersprungen."))
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            Section {
                 TextEditor(text: $vm.config.excludes)
-                    .font(.system(.body, design: .monospaced)).frame(minHeight: 120)
-            } header: { Text(L("Exclude", "Ausschließen")) } footer: {
-                Text(L("One restic exclude pattern per line, e.g. node_modules or $HOME/Library/Caches. Folders with a CACHEDIR.TAG are skipped automatically.",
-                       "Ein restic-Ausschlussmuster pro Zeile, z. B. node_modules oder $HOME/Library/Caches. Ordner mit CACHEDIR.TAG werden automatisch übersprungen."))
+                    .font(.system(.body, design: .monospaced)).frame(minHeight: 90)
+            } header: { Text(L("Your own patterns", "Eigene Muster")) } footer: {
+                Text(L("One restic pattern per line, e.g. $HOME/Movies/Renders or *.tmp. Lines starting with # are comments.",
+                       "Ein restic-Muster pro Zeile, z. B. $HOME/Movies/Renders oder *.tmp. Zeilen mit # am Anfang sind Kommentare."))
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }

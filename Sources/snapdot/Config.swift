@@ -5,7 +5,7 @@ let confDir = home + "/.config/snapdot"
 let stateDir = home + "/.local/state/snapdot"
 let logPath = home + "/Library/Logs/snapdot.log"
 let backupLabel = "io.github.melihsd.snapdot.backup"
-let appVersion = "0.3.0"
+let appVersion = "0.4.0"
 let projectURL = URL(string: "https://github.com/melihsd/snapdot")!
 // Keychain services. The prefix is only changed by the self-test, so it never touches the real entries.
 var keyPrefix = "snapdot"
@@ -24,6 +24,7 @@ struct Config: Equatable {
     var onBattery = true        // also back up on battery (above 20 %)
     var paths: [String] = []
     var excludes = ""
+    var excludeSetIDs = ["mac", "dev"]   // built-in exclude sets that are switched on
 
     var isSetUp: Bool { !repository.isEmpty }
 
@@ -41,6 +42,11 @@ struct Config: Equatable {
         c.paths = read(confDir + "/paths").split(separator: "\n")
             .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         c.excludes = read(confDir + "/excludes")
+        if let ids = env["EXCLUDE_SETS"] {
+            c.excludeSetIDs = ids.split(separator: ",").map(String.init)
+        } else if !c.excludes.isEmpty {
+            (c.excludeSetIDs, c.excludes) = migrateExcludes(c.excludes)   // settings from before the switches existed
+        }
         return c
     }
 
@@ -56,11 +62,16 @@ struct Config: Equatable {
         KEEP_MONTHLY=\(keepMonthly)
         ICLOUD_DOWNLOAD=\(icloudDownload ? 1 : 0)
         ALLOW_BATTERY=\(onBattery ? 1 : 0)
+        EXCLUDE_SETS=\(excludeSetIDs.joined(separator: ","))
 
         """
         try env.write(toFile: confDir + "/config.env", atomically: true, encoding: .utf8)
         try (paths.joined(separator: "\n") + "\n").write(toFile: confDir + "/paths", atomically: true, encoding: .utf8)
         try excludes.write(toFile: confDir + "/excludes", atomically: true, encoding: .utf8)
+        // the runner passes this file to restic next to the own patterns
+        let builtin = excludeSets.filter { excludeSetIDs.contains($0.id) }.flatMap(\.patterns)
+        try ("# Written by Snapdot from the switches in Settings → Folders. Edit your own patterns in \"excludes\".\n"
+             + builtin.joined(separator: "\n") + "\n").write(toFile: confDir + "/excludes-builtin", atomically: true, encoding: .utf8)
     }
 
     /// Repository location for display, without credentials.
@@ -90,4 +101,35 @@ func parseEnv(_ text: String) -> [String: String] {
         out[String(l[..<eq])] = v
     }
     return out
+}
+
+// MARK: Built-in exclude sets
+
+struct ExcludeSet: Identifiable {
+    let id: String, title: String, detail: String, patterns: [String]
+}
+
+let excludeSets: [ExcludeSet] = [
+    ExcludeSet(id: "mac", title: L("macOS system files", "macOS-Systemdateien"),
+               detail: L("Caches, Trash, .DS_Store, Spotlight index, Photos thumbnails", "Caches, Papierkorb, .DS_Store, Spotlight-Index, Fotos-Vorschaubilder"),
+               patterns: [".DS_Store", "._*", ".Spotlight-V100", ".fseventsd", ".Trashes", ".TemporaryItems", ".DocumentRevisions-V100",
+                          "$HOME/.Trash", "$HOME/Library/Caches",
+                          "*.photoslibrary/resources/derivatives", "*.photoslibrary/resources/caches"]),
+    ExcludeSet(id: "dev", title: L("Developer files", "Entwickler-Dateien"),
+               detail: L("node_modules, virtual environments, build caches, Xcode DerivedData", "node_modules, virtuelle Umgebungen, Build-Caches, Xcode DerivedData"),
+               patterns: ["node_modules", ".venv", "venv", "__pycache__", ".next", ".nuxt", ".svelte-kit", ".turbo", ".parcel-cache",
+                          ".gradle", ".build", ".pnpm-store", "$HOME/.npm", "$HOME/.cache",
+                          "$HOME/Library/Developer/Xcode/DerivedData", "$HOME/Library/Developer/CoreSimulator"]),
+    ExcludeSet(id: "audio", title: L("Audio analysis files", "Audio-Analysedateien"),
+               detail: L("Ableton .asd files – Live recreates them automatically", "Ableton-.asd-Dateien – Live erzeugt sie automatisch neu"),
+               patterns: ["*.asd"]),
+]
+
+/// Turns on every set that shares a pattern with the old free-text excludes and drops those lines from it.
+func migrateExcludes(_ custom: String) -> (ids: [String], custom: String) {
+    let lines = custom.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+    let ids = excludeSets.filter { set in set.patterns.contains { lines.contains($0) } }.map(\.id)
+    let covered = Set(excludeSets.filter { ids.contains($0.id) }.flatMap(\.patterns))
+    let rest = lines.filter { !$0.isEmpty && !covered.contains($0) }
+    return (ids, rest.isEmpty ? "" : rest.joined(separator: "\n") + "\n")
 }
