@@ -44,9 +44,14 @@ cat > $AGENTS/io.github.melihsd.restic-glyph.menubar.plist <<EOF
 </plist>
 EOF
 
+# Already loaded jobs are kept, so an update never kills a running backup;
+# the menu bar app is restarted to pick up the new binary.
 for job in backup menubar; do
   label=io.github.melihsd.restic-glyph.$job
-  launchctl bootout gui/$UID/$label 2>/dev/null || true
-  launchctl bootstrap gui/$UID $AGENTS/$label.plist
+  if launchctl print gui/$UID/$label >/dev/null 2>&1; then
+    [[ $job == menubar ]] && launchctl kickstart -k gui/$UID/$label
+  else
+    launchctl bootstrap gui/$UID $AGENTS/$label.plist
+  fi
 done
 print "Installed. Click the LED bar in the menu bar → Settings to connect your repository."

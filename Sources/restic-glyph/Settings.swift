@@ -10,12 +10,41 @@ final class SettingsModel: ObservableObject {
     @Published var status: RepoStatus = .unknown
     @Published var message = ""
 
-    func savePasswords() {
-        var ok = true
-        if !restPassword.isEmpty { ok = Keychain.set(restKey, restPassword) && ok; restPassword = "" }
-        if !repoPassword.isEmpty { ok = Keychain.set(repoKey, repoPassword) && ok; repoPassword = "" }
-        hasRestPassword = Keychain.has(restKey); hasRepoPassword = Keychain.has(repoKey)
-        message = ok ? L("Saved", "Gespeichert") : L("Could not write to the Keychain", "Schlüsselbund konnte nicht geschrieben werden")
+    /// Saves typed passwords, then optionally runs `next` against the repository.
+    /// A repository password only replaces a saved one after restic confirmed it opens the repository,
+    /// so a typo or a freshly generated password can never lock you out of an existing backup.
+    func savePasswords(then next: ((Config) -> RepoStatus)? = nil) {
+        let keychainError = L("Could not write to the Keychain", "Schlüsselbund konnte nicht geschrieben werden")
+        message = ""
+        if !restPassword.isEmpty {
+            guard Keychain.set(restKey, restPassword) else { message = keychainError; return }
+            restPassword = ""; hasRestPassword = true
+        }
+        let c = config, newRepo = repoPassword
+        let mustVerify = !newRepo.isEmpty && hasRepoPassword
+        if !newRepo.isEmpty && !mustVerify {
+            guard Keychain.set(repoKey, newRepo) else { message = keychainError; return }
+            repoPassword = ""; hasRepoPassword = true
+        }
+        guard mustVerify || next != nil else { message = L("Saved", "Gespeichert"); return }
+
+        status = .checking
+        DispatchQueue.global().async {
+            var refusal: String?
+            if mustVerify {
+                switch verifyRepoPassword(c, newRepo) {
+                case .ok, .missing: if !Keychain.set(repoKey, newRepo) { refusal = keychainError }
+                case .error(let e): refusal = e
+                default: break
+                }
+            }
+            let s = refusal == nil ? (next ?? checkRepo)(c) : RepoStatus.unknown
+            DispatchQueue.main.async {
+                if mustVerify && refusal == nil { self.repoPassword = "" }
+                self.message = refusal.map { L("Not saved: ", "Nicht gespeichert: ") + $0 } ?? L("Saved", "Gespeichert")
+                self.status = s
+            }
+        }
     }
 
     func generateRepoPassword() {
@@ -24,14 +53,8 @@ final class SettingsModel: ObservableObject {
         repoPassword = Data(bytes).base64EncodedString()
     }
 
-    private func background(_ work: @escaping (Config) -> RepoStatus) {
-        savePasswords(); message = ""
-        status = .checking
-        let c = config
-        DispatchQueue.global().async { let s = work(c); DispatchQueue.main.async { self.status = s } }
-    }
-    func test() { background(checkRepo) }
-    func create() { background(initRepo) }
+    func test() { savePasswords(then: checkRepo) }
+    func create() { savePasswords(then: initRepo) }
 
     func addFolders() {
         let panel = NSOpenPanel()
@@ -70,9 +93,17 @@ struct AccountTab: View {
                 HStack {
                     SecureField(L("Repository password", "Repository-Passwort"), text: $vm.repoPassword,
                                 prompt: Text(vm.hasRepoPassword ? L("saved – leave empty to keep", "gespeichert – leer lassen zum Behalten") : L("required", "erforderlich")))
-                    Button(L("Generate", "Erzeugen")) { vm.generateRepoPassword() }
-                        .help(L("Creates a random password. Copy it to your password manager before saving.",
-                                "Erzeugt ein zufälliges Passwort. Vor dem Speichern in den Passwort-Manager kopieren."))
+                    // only for a new setup: a generated password cannot open an existing repository
+                    if !vm.hasRepoPassword {
+                        Button(L("Generate", "Erzeugen")) { vm.generateRepoPassword() }
+                            .help(L("Creates a random password for a new repository. Copy it to your password manager before saving.",
+                                    "Erzeugt ein zufälliges Passwort für ein neues Repository. Vor dem Speichern in den Passwort-Manager kopieren."))
+                    }
+                }
+                if vm.hasRepoPassword {
+                    Text(L("A new password is only saved if it opens the repository. To change the repository's password, run `restic key passwd` first.",
+                           "Ein neues Passwort wird nur gespeichert, wenn es das Repository öffnet. Um das Passwort des Repositorys zu ändern, zuerst `restic key passwd` ausführen."))
+                        .font(.footnote).foregroundStyle(.secondary)
                 }
                 if !vm.repoPassword.isEmpty && !vm.hasRepoPassword {
                     Text(vm.repoPassword).font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
@@ -93,7 +124,7 @@ struct AccountTab: View {
                            "Passwörter liegen im macOS-Schlüsselbund. Bewahre das Repository-Passwort zusätzlich sicher auf – ohne es lässt sich das Backup nicht wiederherstellen."))
                         .font(.footnote).foregroundStyle(.secondary)
                     Spacer()
-                    if !vm.message.isEmpty { Text(vm.message).font(.footnote).foregroundStyle(.secondary) }
+                    if !vm.message.isEmpty { Text(vm.message).font(.footnote).foregroundStyle(.secondary).lineLimit(3) }
                     Button(L("Save", "Speichern")) { vm.savePasswords() }.keyboardShortcut(.defaultAction)
                 }
             }

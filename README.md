@@ -43,6 +43,12 @@ The LED bar appears in the menu bar and the settings open on first start:
 
 *Back up now* in the menu starts a run right away.
 
+### The repository password
+
+restic encrypts everything with the repository password. **If it is lost, the backup cannot be restored.** Keep a copy in your password manager.
+
+restic-glyph protects the saved password: *Generate* is only offered while no password is saved, and a password typed over a saved one is only stored after restic confirmed that it opens the repository. A typo, a wrong password or an unreachable server keeps the saved one. To really change the password, run `restic key passwd` first, then enter the new password in the settings.
+
 ## How it works
 
 | What | Where |
