@@ -171,10 +171,12 @@ struct SettingsView: View {
                     }
                 }
                 .formStyle(.grouped)
+                .scrollContentBackground(.hidden)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .frame(minWidth: 780, minHeight: 560)
+        .toolbarBackground(.hidden, for: .windowToolbar)
     }
 }
 
@@ -509,6 +511,10 @@ final class SettingsWindow {
             w.title = L("restic-glyph Settings", "restic-glyph Einstellungen")
             w.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
             w.toolbarStyle = .unified
+            // Finder-like: no title bar band or separator, content runs up under the traffic lights
+            w.titlebarAppearsTransparent = true
+            w.titlebarSeparatorStyle = .none
+            w.titleVisibility = .hidden
             w.setContentSize(NSSize(width: 860, height: 640))
             w.isReleasedWhenClosed = false
             w.center()

@@ -82,6 +82,7 @@ if CommandLine.arguments.count >= 3 && CommandLine.arguments[1] == "--preview" {
             let vm = SettingsModel(preview: sample, status: .ok(snapshots: 42, last: Date().addingTimeInterval(-7 * 3600)))
             let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 860, height: 640), styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
             w.appearance = NSAppearance(named: appearance)
+            w.titlebarAppearsTransparent = true; w.titlebarSeparatorStyle = .none; w.titleVisibility = .hidden
             w.contentViewController = NSHostingController(rootView: SettingsView(vm: vm, page: page))
             w.setContentSize(NSSize(width: 860, height: 640))
             w.orderFrontRegardless()
