@@ -62,7 +62,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc func backupNow() { triggerBackup() }
     @objc func openSettings() { settings.show() }
-    @objc func openLog() { runDetached("/usr/bin/open", ["-a", "Console", logPath]) }
+    @objc func openLog() { settings.show(page: .log) }
     @objc func openProject() { NSWorkspace.shared.open(projectURL) }
     @objc func quit() { NSApp.terminate(nil) }
 

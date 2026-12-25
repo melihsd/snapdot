@@ -16,6 +16,7 @@ final class SettingsModel: ObservableObject {
     @Published var changing = false
     @Published var changeError: String?
     var previewModel: Model?   // set only for screenshots
+    @Published var page: Page? = .repository
     @Published var query = ""
     @Published var results: [FoundFile] = []
     @Published var searching = false
@@ -155,13 +156,14 @@ func copyToClipboard(_ s: String) {
 // MARK: Window layout: sidebar + page
 
 enum Page: String, CaseIterable, Identifiable {
-    case repository, folders, schedule, search
+    case repository, folders, schedule, log, search
     var id: String { rawValue }
     var title: String {
         switch self {
         case .repository: return L("Repository", "Repository")
         case .folders: return L("Folders", "Ordner")
         case .schedule: return L("Schedule", "Zeitplan")
+        case .log: return L("Log", "Protokoll")
         case .search: return L("Search", "Suche")
         }
     }
@@ -171,6 +173,7 @@ enum Page: String, CaseIterable, Identifiable {
                                    "Wo deine Backups liegen, ihr Status und das Passwort, das sie verschlüsselt.")
         case .folders: return L("What gets backed up and what is skipped.", "Was gesichert wird und was nicht.")
         case .schedule: return L("How often backups run and how long they are kept.", "Wie oft gesichert wird und wie lange Stände bleiben.")
+        case .log: return L("What happened during backups.", "Was bei den Backups passiert ist.")
         case .search: return L("Files in your latest backup.", "Dateien in deinem letzten Backup.")
         }
     }
@@ -179,6 +182,7 @@ enum Page: String, CaseIterable, Identifiable {
         case .repository: return "externaldrive"
         case .folders: return "folder"
         case .schedule: return "clock"
+        case .log: return "list.bullet.rectangle"
         case .search: return "magnifyingglass"
         }
     }
@@ -186,14 +190,14 @@ enum Page: String, CaseIterable, Identifiable {
 
 struct SettingsView: View {
     @ObservedObject var vm: SettingsModel
-    @State var page: Page? = .repository
+    init(vm: SettingsModel, page: Page = .repository) { self.vm = vm; vm.page = page }
     @State private var columns: NavigationSplitViewVisibility = .all
 
     // Finder layout: sidebar with sections (the repository listed under Locations like a drive),
     // page name as window title, actions in the unified toolbar.
     var body: some View {
         NavigationSplitView(columnVisibility: $columns) {
-            List(selection: $page) {
+            List(selection: $vm.page) {
                 Section(L("Locations", "Orte")) {
                     HStack {
                         Label(vm.config.isSetUp ? driveName : L("Repository", "Repository"), systemImage: "externaldrive.fill")
@@ -208,6 +212,7 @@ struct SettingsView: View {
                 Section(L("Backup", "Backup")) {
                     Label(Page.folders.title, systemImage: Page.folders.icon).tag(Page.folders)
                     Label(Page.schedule.title, systemImage: Page.schedule.icon).tag(Page.schedule)
+                    Label(Page.log.title, systemImage: Page.log.icon).tag(Page.log)
                 }
                 if !vm.query.isEmpty || !vm.results.isEmpty {
                     Section(L("Search", "Suche")) {
@@ -226,19 +231,20 @@ struct SettingsView: View {
             }
             .navigationSplitViewColumnWidth(min: 190, ideal: 210, max: 260)
         } detail: {
-            let p = page ?? .repository
+            let p = vm.page ?? .repository
             Group {
                 switch p {
                 case .repository: RepositoryPage(vm: vm)
                 case .folders: FoldersPage(vm: vm)
                 case .schedule: SchedulePage(vm: vm)
+                case .log: LogPage()
                 case .search: SearchPage(vm: vm)
                 }
             }
             .formStyle(.grouped)
             .navigationTitle(p.title)
             .searchable(text: $vm.query, placement: .toolbar, prompt: L("Search backup", "Backup durchsuchen"))
-            .onSubmit(of: .search) { page = .search; vm.search() }
+            .onSubmit(of: .search) { vm.page = .search; vm.search() }
             .toolbar {
                 // like Finder: brings a collapsed sidebar back (it can also be dragged closed)
                 ToolbarItem(placement: .navigation) {
@@ -576,6 +582,215 @@ struct SearchPage: View {
     }
 }
 
+// MARK: Log
+
+extension LogLevel {
+    var symbol: String {
+        switch self {
+        case .info: return "circle.fill"
+        case .success: return "checkmark.circle.fill"
+        case .warning: return "exclamationmark.triangle.fill"
+        case .error: return "xmark.octagon.fill"
+        }
+    }
+    var color: Color {
+        switch self {
+        case .info: return .secondary
+        case .success: return .green
+        case .warning: return .orange
+        case .error: return Color(nsColor: ledRed)
+        }
+    }
+}
+
+private let timeFormat: DateFormatter = { let f = DateFormatter(); f.dateFormat = "HH:mm:ss"; return f }()
+
+func dayLabel(_ d: Date) -> String {
+    if Calendar.current.isDateInToday(d) { return L("Today", "Heute") }
+    if Calendar.current.isDateInYesterday(d) { return L("Yesterday", "Gestern") }
+    return d.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
+}
+
+struct LogPage: View {
+    enum Filter: Hashable { case all, warnings, errors }
+    struct Shown: Identifiable { var run: LogRun; var entries: [LogEntry]; var id: Int { run.id } }
+    struct Group: Identifiable { var entries: [LogEntry]; var id: Int { entries[0].id } }
+
+    @State private var runs: [LogRun] = []
+    @State private var query = ""
+    @State private var filter = Filter.all
+    @State private var loadedAt = 0.0
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Picker("", selection: $filter) {
+                    Text(L("All", "Alle")).tag(Filter.all)
+                    Text(L("Warnings", "Warnungen")).tag(Filter.warnings)
+                    Text(L("Errors", "Fehler")).tag(Filter.errors)
+                }
+                .pickerStyle(.segmented).labelsHidden().frame(width: 270)
+                Spacer()
+                HStack(spacing: 6) {
+                    Image(systemName: "line.3.horizontal.decrease").foregroundStyle(.secondary)
+                    TextField(L("Filter log", "Protokoll filtern"), text: $query).textFieldStyle(.plain)
+                    if !query.isEmpty { Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.borderless).foregroundStyle(.secondary) }
+                }
+                .padding(.horizontal, 8).padding(.vertical, 5)
+                .background(RoundedRectangle(cornerRadius: 7).fill(Color.secondary.opacity(0.12)))
+                .frame(width: 240)
+                Button { runDetached("/usr/bin/open", ["-a", "Console", logPath]) } label: { Image(systemName: "doc.plaintext") }
+                    .buttonStyle(.borderless).help(L("Open the raw log file", "Rohe Protokolldatei öffnen"))
+            }
+            .padding(.horizontal, 16).padding(.vertical, 10)
+            Divider()
+            let shown = visible
+            if shown.isEmpty {
+                ContentUnavailableView(runs.isEmpty ? L("No log yet", "Noch kein Protokoll") : L("Nothing matches", "Keine Treffer"),
+                                       systemImage: "list.bullet.rectangle",
+                                       description: Text(runs.isEmpty ? L("Entries appear after the first backup run.", "Einträge erscheinen nach dem ersten Backup.")
+                                                                      : L("Try another filter or search term.", "Anderen Filter oder Suchbegriff probieren.")))
+            } else {
+                List {
+                    ForEach(shown) { s in
+                        Section { ForEach(groups(s.entries)) { GroupRow(group: $0) } } header: { RunHeader(run: s.run) }
+                    }
+                }
+                .listStyle(.inset)
+            }
+        }
+        // reparse only when the file changed; cheap enough to poll while the page is open
+        .task { while !Task.isCancelled { reload(); try? await Task.sleep(for: .seconds(3)) } }
+    }
+
+    func reload() {
+        let m = mtime(logPath) ?? 0
+        guard m != loadedAt else { return }
+        loadedAt = m
+        runs = parseLog(read(logPath))
+    }
+
+    var visible: [Shown] {
+        runs.compactMap { r in
+            let e = r.entries.filter(matches)
+            return e.isEmpty ? nil : Shown(run: r, entries: e)
+        }
+    }
+
+    func matches(_ e: LogEntry) -> Bool {
+        switch filter {
+        case .warnings where e.level < .warning: return false
+        case .errors where e.level != .error: return false
+        default: break
+        }
+        guard !query.isEmpty else { return true }
+        return [e.title, e.detail, e.item ?? ""].contains { $0.localizedCaseInsensitiveContains(query) }
+    }
+
+    /// Identical file errors (3 or more) collapse into one expandable row.
+    func groups(_ entries: [LogEntry]) -> [Group] {
+        let counts = Dictionary(grouping: entries.filter { $0.item != nil }, by: \.title).mapValues(\.count)
+        var out: [Group] = [], index: [String: Int] = [:]
+        for e in entries {
+            if e.item != nil, (counts[e.title] ?? 0) >= 3 {
+                if let i = index[e.title] { out[i].entries.append(e) } else { index[e.title] = out.count; out.append(Group(entries: [e])) }
+            } else { out.append(Group(entries: [e])) }
+        }
+        return out
+    }
+}
+
+struct RunHeader: View {
+    let run: LogRun
+    var body: some View {
+        HStack(spacing: 8) {
+            Circle().fill(run.result.color).frame(width: 7, height: 7)
+            Text(run.title).fontWeight(.semibold).foregroundStyle(.primary)
+            if let s = run.start {
+                Text("\(dayLabel(s)) · \(timeFormat.string(from: s))").monospacedDigit().foregroundStyle(.secondary)
+            }
+            Spacer()
+            if run.isBackup, let s = run.start, let e = run.end, e > s {
+                Text(duration(e.timeIntervalSince(s))).monospacedDigit().foregroundStyle(.secondary)
+            }
+        }
+        .font(.system(size: 12))
+        .textCase(nil)
+    }
+}
+
+struct GroupRow: View {
+    let group: LogPage.Group
+    var body: some View {
+        if group.entries.count == 1 {
+            EntryRow(entry: group.entries[0])
+        } else {
+            DisclosureGroup {
+                ForEach(group.entries) { EntryRow(entry: $0, showTitle: false) }
+            } label: {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    TimeCode(date: group.entries[0].date)
+                    Image(systemName: group.entries[0].level.symbol).foregroundStyle(group.entries[0].level.color).font(.system(size: 11))
+                    Text("\(group.entries.count) × ").monospacedDigit().fontWeight(.semibold) + Text(group.entries[0].title).fontWeight(.medium)
+                    Text(group.entries[0].detail).foregroundStyle(.secondary).lineLimit(1)
+                }
+                .font(.system(size: 12))
+            }
+        }
+    }
+}
+
+struct TimeCode: View {
+    let date: Date?
+    var body: some View {
+        Text(date.map { timeFormat.string(from: $0) } ?? "––:––:––")
+            .font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
+            .help(date.map { $0.formatted(date: .complete, time: .standard) } ?? "")
+    }
+}
+
+struct EntryRow: View {
+    let entry: LogEntry
+    var showTitle = true
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            TimeCode(date: entry.date)
+            Image(systemName: entry.level.symbol).foregroundStyle(entry.level.color)
+                .font(.system(size: entry.level == .info ? 6 : 11))
+                .frame(width: 12)
+            VStack(alignment: .leading, spacing: 2) {
+                if showTitle { Text(entry.title).fontWeight(entry.level >= .warning ? .medium : .regular).textSelection(.enabled) }
+                if let item = entry.item {
+                    Text(item.replacingOccurrences(of: home, with: "~")).foregroundStyle(showTitle ? .secondary : .primary)
+                        .lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+                }
+                if !entry.detail.isEmpty && (showTitle || entry.item == nil) {
+                    if entry.detail.contains("\n") {
+                        // tool output (tables): collapsed, monospaced, scrolls sideways instead of wrapping
+                        DisclosureGroup(L("Details", "Details")) {
+                            ScrollView(.horizontal) {
+                                Text(entry.detail).font(.system(size: 10.5, design: .monospaced)).fixedSize().textSelection(.enabled)
+                            }
+                        }
+                        .font(.system(size: 11)).foregroundStyle(.secondary)
+                    } else {
+                        Text(entry.detail).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2).textSelection(.enabled)
+                    }
+                }
+            }
+            .font(.system(size: 12))
+        }
+        .padding(.vertical, 1)
+        .contextMenu {
+            Button(L("Copy line", "Zeile kopieren")) { copyToClipboard(entry.raw) }
+            if let item = entry.item {
+                Button(L("Copy path", "Pfad kopieren")) { copyToClipboard(item) }
+                Button(L("Show in Finder", "Im Finder zeigen")) { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: item)]) }
+            }
+        }
+    }
+}
+
 // MARK: Folders and schedule
 
 struct FoldersPage: View {
@@ -632,9 +847,11 @@ struct SchedulePage: View {
 
 final class SettingsWindow {
     private var window: NSWindow?
-    func show() {
+    private let vm = SettingsModel()
+    func show(page: Page? = nil) {
+        if let page { vm.page = page }
         if window == nil {
-            let w = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(vm: SettingsModel())))
+            let w = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(vm: vm, page: vm.page ?? .repository)))
             w.title = L("Snapdot Settings", "Snapdot Einstellungen")
             w.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
             w.toolbarStyle = .unified   // Finder: title and toolbar in one row

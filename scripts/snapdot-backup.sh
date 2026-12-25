@@ -9,7 +9,9 @@ STATE=~/.local/state/snapdot; mkdir -p $STATE
 RESTIC=${RESTIC_BIN:-}
 for c in /opt/homebrew/bin/restic /usr/local/bin/restic /usr/bin/restic; do [[ -z $RESTIC && -x $c ]] && RESTIC=$c; done
 
-log() { print "$(date '+%F %T') $*"; }
+zmodload zsh/datetime
+stamp() { strftime "%F %T" $EPOCHSECONDS; }
+log() { print -r -- "$(stamp) $*"; }
 age_h() { [[ -f $1 ]] && print $(( ($(date +%s) - $(stat -f %m $1)) / 3600 )) || print 9999; }
 status() { print "$1|$(date +%s)|$$|$2" > $STATE/status; log "$1 $2"; }
 notify() { osascript -e "display notification \"$1\" with title \"Snapdot\" sound name \"Basso\""; }
@@ -40,19 +42,37 @@ if [[ $batt != *"AC Power"* && $batt == *%* ]] && (( ${${batt##*	}%%%*} < MIN_BA
 
 status running ""
 $RESTIC unlock >/dev/null 2>&1   # removes only stale locks left by crashed runs
+
+# iCloud Drive: files that exist only in the cloud cannot be read by a background job
+# ("resource deadlock avoided"). Ask iCloud to download them, wait a while, skip whatever is still missing.
+icloud_skip=0; : > $STATE/icloud-excludes
+for p in "${paths[@]}"; do
+  [[ $p == "$HOME/Library/Mobile Documents/"* ]] || continue
+  [[ -n $(find "$p" -type f -flags +dataless -print -quit 2>/dev/null) ]] || continue
+  log "icloud downloading $p"
+  brctl download "$p" >/dev/null 2>&1
+  for i in {1..30}; do [[ -z $(find "$p" -type f -flags +dataless -print -quit 2>/dev/null) ]] && break; sleep 10; done
+  # restic exclude patterns: escape glob characters in file names
+  find "$p" -type f -flags +dataless 2>/dev/null | sed -e 's/[][*?\\]/\\&/g' >> $STATE/icloud-excludes
+done
+icloud_skip=$(wc -l < $STATE/icloud-excludes | tr -d " ")
+(( icloud_skip )) && log "icloud $icloud_skip files are only in iCloud and are skipped this time"
 excl=(); [[ -f $CONF/excludes ]] && excl=(--exclude-file $CONF/excludes)
+(( icloud_skip )) && excl+=(--exclude-file $STATE/icloud-excludes)
 rm -f $STATE/progress
-# caffeinate keeps the Mac awake while restic runs; JSON status lines go to $STATE/progress, the rest to the log
-RESTIC_PROGRESS_FPS=0.2 caffeinate -i $RESTIC backup --json --exclude-caches $excl "${paths[@]}" |
+# caffeinate keeps the Mac awake while restic runs; JSON status lines go to $STATE/progress,
+# everything else (stdout and stderr) to the log with a timestamp
+RESTIC_PROGRESS_FPS=0.2 caffeinate -i $RESTIC backup --json --exclude-caches $excl "${paths[@]}" 2>&1 |
 while IFS= read -r line; do
   if [[ $line == '{"message_type":"status"'* ]]; then print -r -- $line > $STATE/progress.tmp && mv $STATE/progress.tmp $STATE/progress
-  else print -r -- $line; fi
+  else print -r -- "$(stamp) $line"; fi
 done
 rc=${pipestatus[1]}
 rm -f $STATE/progress
 
 # restic exit code 3: snapshot written, but some files could not be read
-if (( rc == 0 )); then touch $STATE/last-backup; status ok ""
+if (( rc == 0 && icloud_skip )); then touch $STATE/last-backup; status warn "icloud:$icloud_skip"
+elif (( rc == 0 )); then touch $STATE/last-backup; status ok ""
 elif (( rc == 3 )); then touch $STATE/last-backup; status warn partial
 else
   status failed "exit:$rc"
@@ -62,5 +82,7 @@ else
 fi
 
 if (( $(age_h $STATE/last-prune) >= 168 )); then
-  $RESTIC forget --keep-daily $KEEP_DAILY --keep-weekly $KEEP_WEEKLY --keep-monthly $KEEP_MONTHLY --prune && touch $STATE/last-prune
+  log "prune starting"
+  $RESTIC forget --keep-daily $KEEP_DAILY --keep-weekly $KEEP_WEEKLY --keep-monthly $KEEP_MONTHLY --prune 2>&1 | while IFS= read -r line; do print -r -- "$(stamp) $line"; done
+  (( ${pipestatus[1]} == 0 )) && touch $STATE/last-prune
 fi

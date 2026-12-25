@@ -49,6 +49,32 @@ if CommandLine.arguments.count >= 2 && CommandLine.arguments[1] == "--selftest" 
         check((try? String(contentsOf: url, encoding: .utf8)) == "snapdot selftest", "restore brings back the same content")
     } else { check(false, "restore brings back the same content") }
 
+    // log parser
+    let sample = """
+    2026-12-25 16:32:05 running
+    \u{1B}[2K\rsignal terminated received, cleaning up
+    {"message_type":"exit_error","code":130,"message":"Fatal: unable to save snapshot: context canceled"}
+    2026-12-25 18:44:29 running
+    {"message_type":"error","error":{"message":"failed to save /x/a.pdf: read /x/a.pdf: resource deadlock avoided"},"during":"archival","item":"/x/a.pdf"}
+    {"message_type":"error","error":{"message":"failed to save /x/b.pdf: read /x/b.pdf: resource deadlock avoided"},"during":"archival","item":"/x/b.pdf"}
+    {"message_type":"error","error":{"message":"failed to save /x/c.pdf: read /x/c.pdf: resource deadlock avoided"},"during":"archival","item":"/x/c.pdf"}
+    {"message_type":"summary","total_files_processed":128361,"data_added":33554676911,"total_duration":1333.3,"snapshot_id":"a7a386789cbf"}
+    {"message_type":"exit_error","code":3,"message":"Warning: at least one source file could not be read"}
+    2026-12-25 19:06:44 warn partial
+    Applying Policy: keep 7 daily, 4 weekly, 12 monthly snapshots
+    keep 1 snapshots:
+    2026-12-25 20:00:00 skipped unreachable
+    """
+    let runs = parseLog(sample)
+    check(runs.count == 3, "log: two backup runs and one skipped check, newest first")
+    check(runs.last?.entries.contains { $0.title == L("Stop requested", "Abbruch angefordert") } == true, "log: terminal control characters are stripped")
+    check(runs.first?.isBackup == false, "log: skipped check is a standalone event")
+    let run2 = runs.count > 1 ? runs[1] : LogRun(id: 0, isBackup: true, entries: [])
+    check(run2.entries.filter { $0.item != nil }.count == 3 && run2.result == .warning, "log: unreadable files are warnings, run result is a warning")
+    check(run2.entries.contains { $0.level == .success && $0.title.contains("a7a38678") }, "log: summary becomes a success entry with the snapshot id")
+    check(runs.last?.entries.last?.date == runs.last?.entries.first?.date, "log: lines without a timestamp inherit the previous one")
+    check(run2.entries.filter { $0.detail.contains("keep 1 snapshots") && $0.title.contains("1") }.count == 1, "log: restic forget output becomes one cleanup entry")
+
     // explicit cleanup: exit() does not run defer blocks
     for k in [repoKey, restKey, pendingKey] { Keychain.delete(k) }
     try? FileManager.default.removeItem(at: dir)
@@ -106,6 +132,7 @@ if CommandLine.arguments.count >= 3 && CommandLine.arguments[1] == "--preview" {
             case .repository: AnyView(RepositoryPage(vm: vm))
             case .folders: AnyView(FoldersPage(vm: vm))
             case .schedule: AnyView(SchedulePage(vm: vm))
+            case .log: AnyView(LogPage())
             case .search: AnyView(SearchPage(vm: vm))
             }
             w.contentViewController = NSHostingController(rootView: pageView.formStyle(.grouped).frame(width: 640, height: 760))

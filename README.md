@@ -16,6 +16,8 @@ Hands-off [restic](https://restic.net) backups for macOS, with an LED dot-matrix
 - **A proper menu.** Full LED panel with dot-matrix readout (`42%`, `7H`, `2D`, `ERR`), progress, transferred size, files, time remaining, target.
 - **Settings window in Finder style.** The repository is listed under *Locations* like an attached drive, with the live LED status where Finder shows the eject button; status, snapshots and latest backup in the same LED look as the menu; password show and renew behind Touch ID; folders, exclude patterns, schedule and retention.
 - **Search and restore.** The search field in the toolbar finds files in your latest backup; restore a file with one click (or double-click) into `Downloads/Restored (Snapdot)` and it opens in Finder.
+- **Readable log.** Every run as a section with result and duration, monospaced timecodes, filter by warnings or errors, full-text search, identical file problems collapsed into one row (e.g. "116 × Only in iCloud"), right-click to copy or reveal a file.
+- **iCloud Drive aware.** Files that exist only in iCloud cannot be read by a background job (macOS reports "resource deadlock avoided"). Snapdot asks iCloud to download them before the backup and skips whatever is still missing, so the run does not end in errors. Tip: right-click the folder in Finder → *Keep Downloaded*.
 - **Reminders.** A notification when a backup fails, and once a day when there was no backup for three days.
 - **Light on resources.** Native AppKit, ~10 MB RAM, 0 % CPU when idle, < 1 % while animating.
 - English and German UI, chosen from your system language.
@@ -70,7 +72,7 @@ Snapdot manages it on the **Repository** page:
 | Settings | `~/.config/snapdot/config.env`, `paths`, `excludes` – plain files, editable by hand |
 | Passwords | Keychain items `snapdot-repo` and `snapdot-rest` |
 | State | `~/.local/state/snapdot/` (`status`, `progress`, `last-backup`) |
-| Log | `~/Library/Logs/snapdot.log` (*Open log* in the menu) |
+| Log | `~/Library/Logs/snapdot.log` (readable in *Settings → Log*, every line timestamped) |
 
 Each run calls `restic backup --exclude-caches` with your folders and excludes, keeps the Mac awake with `caffeinate`, and once a week runs `restic forget --prune` with your retention settings (default 7 daily, 4 weekly, 12 monthly).
 
