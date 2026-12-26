@@ -11,27 +11,31 @@ brew install melihsd/tap/snapdot && snapdot
 ![macOS 14+](https://img.shields.io/badge/macOS-14%2B-111?logo=apple) ![License: MIT](https://img.shields.io/badge/license-MIT-111) ![Built on restic](https://img.shields.io/badge/built%20on-restic-d71921)
 
 <p>
+  <img src="docs/shots/menubar.png" width="300" alt="Snapdot in the menu bar">
   <img src="docs/menu-running-dark.png" width="300" alt="Menu while a backup runs">
-  <img src="docs/menu-ok-light.png" width="300" alt="Menu when everything is backed up">
 </p>
 
-- **Runs by itself.** Pick how often – every hour, every 4 hours, twice a day, daily, weekly or custom – and the settings show when the next backup is due. A launchd job checks every 30 minutes and backs up only when your server is reachable (and, if you like, only on the power adapter). Interrupted runs simply continue next time (restic deduplicates).
+- **Runs by itself.** Pick how often – every hour, every 4 hours, twice a day, daily or weekly – and the settings show when the next backup is due. History is one choice (1 week to 2 years); older backups are thinned out automatically. A launchd job checks every 30 minutes and backs up only when your server is reachable (and, if you like, only on the power adapter). Interrupted runs simply continue next time (restic deduplicates).
 - **Status at a glance.** A tiny 6 × 3 LED bar in the menu bar: it fills while a backup runs (a light sweeps across, the head LED pulses red), sits full after a backup and drains over three days, and blinks red when something failed.
 - **A proper menu.** Full LED panel with dot-matrix readout (`42%`, `7H`, `2D`, `ERR`), progress, transferred size, files, time remaining, target.
-- **Several addresses, one repository.** Add e.g. your home network address first and an internet or Tailscale address second; Snapdot uses the first that answers and shows the route (LAN, Tailscale, Internet) in the menu, settings and log. Each address shows a live ✓ / ✕; while a backup runs over the internet or Tailscale, the top-right LED of the bar turns orange. Click the server name on the repository card to rename it.
+- **Several addresses, one repository.** Add e.g. your home network address first and an internet or Tailscale address second; Snapdot uses the first that answers and shows the route (LAN, Tailscale, Internet) in the menu, settings and log. Each address shows a live ✓ / ✕; while a backup runs over the internet or Tailscale, the top-right LED of the bar turns orange. Rename the server in the sidebar with a double-click.
 - **Mirrors.** Add further servers with the *Add mirror* button in the settings toolbar: after every backup to the main server, Snapdot copies the new snapshots there with `restic copy` (same snapshots, read once, same history rules). Each mirror has its own page with an LED and status; if one is down (copy failed or none for 3 days), the bottom-right LED in the menu bar turns red. Rename servers in the sidebar by double-clicking.
 - **Smart excludes.** One switch skips what apps mark as not needed for backups (the marker Time Machine uses, detected once a day). Further switches for macOS and Windows clutter, developer build output, and one per media app – Ableton Live, Pro Tools, DaVinci Resolve, Premiere Pro & After Effects, Final Cut Pro, Lightroom Classic, Reaper, Cubase & Nuendo, Audition – plus a field for your own patterns.
-- **Settings window in Finder style.** The repository is listed under *Locations* like an attached drive, with the live LED status where Finder shows the eject button; status, snapshots and latest backup in the same LED look as the menu; password show and renew behind Touch ID; folders, exclude patterns, schedule and retention.
+- **Settings window in Finder style.** Your server and its mirrors are listed under *Locations* like attached drives, each with a live LED where Finder shows the eject button. Password show and renew behind Touch ID; a typed password is only saved if it opens the repository.
 - **Browse and restore.** A Restore page with a folder tree of any snapshot (loaded as you expand), search by name, multi-select, and *Restore to …* or *Restore to Downloads*. Items land directly in the target folder, and existing files are never overwritten – on a name clash the restore goes into a new folder.
 - **Readable log.** Every run as a section with result and duration, monospaced timecodes, filter by warnings or errors, full-text search, identical file problems collapsed into one row (e.g. "116 × Only in iCloud"), right-click to copy or reveal a file.
 - **iCloud Drive aware.** Files that exist only in iCloud cannot be read by a background job (macOS reports "resource deadlock avoided"). Snapdot asks iCloud to download them before the backup and skips whatever is still missing, so the run does not end in errors. With *Automatically download iCloud files* (Folders page, on by default) Snapdot keeps those files downloaded every 15 minutes and right before each backup, using the official iCloud API.
 - **Reminders.** A notification when a backup fails, and once a day when there was no backup for three days.
-- **Light on resources.** Native AppKit, ~10 MB RAM, 0 % CPU when idle, < 1 % while animating.
+- **Light on resources.** Native AppKit, ~10 MB RAM, 0 % CPU when idle, < 1 % while animating. Installed as `Snapdot.app` with its own icon, so macOS can ask for Local Network access.
 - English and German UI, chosen from your system language.
 
 <p>
-  <img src="docs/menu-overdue-light.png" width="300" alt="Backup overdue">
-  <img src="docs/menu-failed-dark.png" width="300" alt="Backup failed">
+  <img src="docs/shots/repository.png" width="420" alt="Settings: server with two addresses">
+  <img src="docs/shots/restore.png" width="420" alt="Restore: browse any snapshot">
+</p>
+<p>
+  <img src="docs/shots/folders.png" width="420" alt="Folders and smart excludes">
+  <img src="docs/shots/log.png" width="420" alt="Readable log">
 </p>
 
 ## Requirements
