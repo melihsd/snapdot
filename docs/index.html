@@ -89,13 +89,14 @@
   .tour { display: grid; grid-template-columns: 1fr 1.85fr; gap: 64px; width: min(1400px, calc(100vw - 48px)); margin-left: calc(50% - min(700px, 50vw - 24px)); }
   .step { min-height: 72vh; display: flex; flex-direction: column; justify-content: center; opacity: .28; transition: opacity .6s ease; }
   .step.active { opacity: 1; }
+  .step:first-child { justify-content: flex-start; min-height: 60vh; }   /* starts right under the heading, next to the screenshot */
   .step h3 { font-size: clamp(30px, 3.2vw, 44px); line-height: 1.08; letter-spacing: -.015em; margin: 0 0 12px; }
   .step p { color: var(--muted); margin: 0 0 14px; font-size: clamp(17px, 1.45vw, 20px); line-height: 1.5; }
   .step ul { color: var(--muted); padding-left: 20px; margin: 6px 0 0; font-size: clamp(16px, 1.25vw, 18px); line-height: 1.6; }
   .step img.inline { display: none; }
   .stage { position: sticky; top: 6vh; height: 88vh; }
   .stage img {
-    position: absolute; inset: 0; margin: auto; width: 100%; max-height: 100%; object-fit: contain;
+    position: absolute; top: 0; left: 0; right: 0; margin: 0 auto; width: 100%; max-height: 100%; object-fit: contain; object-position: top;
     opacity: 0; transform: translateY(14px) scale(.985); transition: opacity .8s ease, transform .8s ease;
   }
   .stage img.narrow { width: 46%; max-width: 420px; }
