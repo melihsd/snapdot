@@ -11,8 +11,8 @@ brew install melihsd/tap/snapdot && snapdot
 ![macOS 14+](https://img.shields.io/badge/macOS-14%2B-111?logo=apple) ![License: MIT](https://img.shields.io/badge/license-MIT-111) ![Built on restic](https://img.shields.io/badge/built%20on-restic-d71921)
 
 <p>
-  <img src="docs/shots/menubar.png" width="300" alt="Snapdot in the menu bar">
   <img src="docs/menu-running-dark.png" width="300" alt="Menu while a backup runs">
+  <img src="docs/menu-ok-light.png" width="300" alt="Menu when everything is backed up">
 </p>
 
 - **Runs by itself.** Pick how often – every hour, every 4 hours, twice a day, daily or weekly – and the settings show when the next backup is due. History is one choice (1 week to 2 years); older backups are thinned out automatically. A launchd job checks every 30 minutes and backs up only when your server is reachable (and, if you like, only on the power adapter). Interrupted runs simply continue next time (restic deduplicates).
@@ -30,12 +30,8 @@ brew install melihsd/tap/snapdot && snapdot
 - English and German UI, chosen from your system language.
 
 <p>
-  <img src="docs/shots/repository.png" width="420" alt="Settings: server with two addresses">
-  <img src="docs/shots/restore.png" width="420" alt="Restore: browse any snapshot">
-</p>
-<p>
-  <img src="docs/shots/folders.png" width="420" alt="Folders and smart excludes">
-  <img src="docs/shots/log.png" width="420" alt="Readable log">
+  <img src="docs/menu-overdue-light.png" width="300" alt="Backup overdue">
+  <img src="docs/menu-failed-dark.png" width="300" alt="Backup failed">
 </p>
 
 ## Requirements
