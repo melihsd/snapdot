@@ -83,7 +83,7 @@ struct MirrorPage: View {
                     PasswordField(label: L("Repository password", "Repository-Passwort"), text: $repoPassword,
                                   prompt: hasRepo ? L("saved – type to replace", "gespeichert – zum Ersetzen eintippen") : L("required", "erforderlich"),
                                   secure: false, onSave: { save(repoPassword, mirrorRepoKey(id)); repoPassword = "" })
-                    if !hasRepo { Button(L("Generate", "Erzeugen")) { repoPassword = generatePassword() } }
+                    if !hasRepo { Button(L("Generate", "Erzeugen")) { repoPassword = generatePassword() }.disabled(!repoPassword.isEmpty) }
                 }
                 SaveMessage(text: message)
             } header: { PasswordHeader() } footer: {

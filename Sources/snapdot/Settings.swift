@@ -321,7 +321,7 @@ struct RepositoryPage: View {
                 Section {
                     HStack {
                         PasswordField(label: L("Password", "Passwort"), text: $vm.repoPassword, prompt: "", secure: false, onSave: { vm.savePasswords() })
-                        Button(L("Generate", "Erzeugen")) { vm.repoPassword = generatePassword() }
+                        Button(L("Generate", "Erzeugen")) { vm.repoPassword = generatePassword() }.disabled(!vm.repoPassword.isEmpty)   // one new password at a time: save or discard first
                         Button(L("Copy", "Kopieren")) { copyToClipboard(vm.repoPassword) }.disabled(vm.repoPassword.isEmpty)
                     }
                     if vm.messageTarget == "repo" { SaveMessage(text: vm.message) }
