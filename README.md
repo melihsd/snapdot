@@ -39,7 +39,7 @@ brew install melihsd/tap/snapdot && snapdot
 - macOS 14 or newer
 - `restic` (`brew install restic`)
 - Xcode Command Line Tools for building (`xcode-select --install`)
-- A restic repository. Any backend restic supports works; for a [rest-server](https://github.com/restic/rest-server) the job first checks that the server answers, so a LAN-only server simply gets skipped while you are away.
+- A restic repository on a [rest-server](https://github.com/restic/rest-server) (home server, NAS) or a local path such as an external drive. The job first checks that the server answers, so a LAN-only server simply gets skipped while you are away. Cloud backends (S3, B2, …) are not supported yet: Snapdot has no place for their credentials.
 
 ## Install
 
