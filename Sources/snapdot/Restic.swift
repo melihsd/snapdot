@@ -146,8 +146,14 @@ func snapshotStatus(_ bin: String, env: [String: String]) -> RepoStatus {
 
 /// Checks whether `password` opens the repository, without touching the Keychain.
 func verifyRepoPassword(_ c: Config, _ password: String) -> RepoStatus {
-    guard let bin = resticBin else { return checkRepo(c) }
-    var env = resticEnv(c)
+    guard resticBin != nil else { return checkRepo(c) }
+    return verifyPassword(env: resticEnv(c), password)
+}
+
+/// Whether `password` opens the repository in `env`; never touches the Keychain.
+func verifyPassword(env base: [String: String], _ password: String) -> RepoStatus {
+    guard let bin = resticBin else { return .error(L("restic not found", "restic nicht gefunden")) }
+    var env = base
     env["RESTIC_PASSWORD_COMMAND"] = nil
     env["RESTIC_PASSWORD"] = password
     let r = runSync(bin, ["cat", "config", "--no-lock"], env: env, timeout: 30)

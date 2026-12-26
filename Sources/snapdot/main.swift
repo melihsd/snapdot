@@ -53,6 +53,9 @@ if CommandLine.arguments.count >= 2 && CommandLine.arguments[1] == "--selftest" 
     check(Keychain.get(repoKey) == "not-the-real-one-xyz", "saved password untouched after refusal")
     check(opens(new), "repository still opens with its real password")
     check(!Keychain.has(pendingKey), "no pending entry after refusal")
+    var vm = Mirror(); vm.repository = dir.path   // same repository, checked through the mirror path
+    check({ if case .error = verifyPassword(env: mirrorEnv(vm), "wrong-password") { return true }; return false }(), "mirror: a password that does not open the repository is refused")
+    check({ if case .ok = verifyPassword(env: mirrorEnv(vm), new) { return true }; return false }(), "mirror: the right password is accepted")
 
     // search and restore
     _ = Keychain.set(repoKey, new)   // the refusal checks above left a wrong one in place

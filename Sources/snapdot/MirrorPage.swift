@@ -82,7 +82,7 @@ struct MirrorPage: View {
                 HStack {
                     PasswordField(label: L("Repository password", "Repository-Passwort"), text: $repoPassword,
                                   prompt: hasRepo ? L("saved – type to replace", "gespeichert – zum Ersetzen eintippen") : L("required", "erforderlich"),
-                                  secure: false, onSave: { save(repoPassword, mirrorRepoKey(id)); repoPassword = "" })
+                                  secure: false, onSave: { saveRepoPassword() })
                     if !hasRepo { Button(L("Generate", "Erzeugen")) { repoPassword = generatePassword() }.disabled(!repoPassword.isEmpty) }
                 }
                 SaveMessage(text: message)
@@ -127,6 +127,24 @@ struct MirrorPage: View {
     }
     private func check() { let m = mirror; run { checkMirror(m) } }
     private func create() { let m = mirror, c = vm.config; run { initMirror(c, m) } }
+
+    /// A replacement is only saved if it opens the mirror's repository; otherwise the saved one stays and the typed one remains in the field.
+    private func saveRepoPassword() {
+        let new = repoPassword, m = mirror
+        guard hasRepo else { save(new, mirrorRepoKey(id)); repoPassword = ""; return }
+        NSApp.keyWindow?.makeFirstResponder(nil)
+        message = ""; status = .checking
+        DispatchQueue.global().async {
+            let v = verifyPassword(env: mirrorEnv(m), new)
+            DispatchQueue.main.async {
+                switch v {
+                case .ok, .missing: save(new, mirrorRepoKey(id)); repoPassword = ""
+                case .error(let e): message = L("Not saved: ", "Nicht gespeichert: ") + e; check()
+                default: check()
+                }
+            }
+        }
+    }
 
     private func save(_ value: String, _ key: String) {
         NSApp.keyWindow?.makeFirstResponder(nil)
