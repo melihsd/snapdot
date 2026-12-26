@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Snapdot</title>
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
 <meta name="description" content="Hands-off restic backups for macOS with an LED dot-matrix status in the menu bar.">
 <style>
   :root {
@@ -81,6 +83,39 @@
   }
   ol { padding-left: 20px; } ol li { margin-bottom: 8px; }
   .note { color: var(--muted); font-size: 14px; }
+
+  /* feature tour: texts scroll on the left, the screenshot on the right stays and crossfades */
+  .tour { display: grid; grid-template-columns: 1fr 1.7fr; gap: 56px; width: min(1200px, calc(100vw - 32px)); margin-left: calc(50% - min(600px, 50vw - 16px)); }
+  .step { min-height: 72vh; display: flex; flex-direction: column; justify-content: center; opacity: .28; transition: opacity .6s ease; }
+  .step.active { opacity: 1; }
+  .step .kicker { font: 12px/1 ui-monospace, "SF Mono", Menlo, monospace; color: var(--muted); letter-spacing: .08em; text-transform: uppercase; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; }
+  .step .kicker i { width: 7px; height: 7px; border-radius: 50%; background: var(--dot-off); transition: background .6s; }
+  .step.active .kicker i { background: var(--red); }
+  .step h3 { font-size: 28px; line-height: 1.15; letter-spacing: -.015em; margin: 0 0 12px; }
+  .step p { color: var(--muted); margin: 0 0 10px; }
+  .step ul { color: var(--muted); padding-left: 18px; margin: 4px 0 0; font-size: 15px; }
+  .step img.inline { display: none; }
+  .stage { position: sticky; top: 9vh; height: 82vh; }
+  .stage img {
+    position: absolute; inset: 0; margin: auto; width: 100%; max-height: 100%; object-fit: contain;
+    opacity: 0; transform: translateY(14px) scale(.985); transition: opacity .8s ease, transform .8s ease;
+  }
+  .stage img.narrow { width: 52%; }
+  .stage img.on { opacity: 1; transform: none; }
+  @media (max-width: 820px) {
+    .tour { grid-template-columns: 1fr; width: auto; margin-left: 0; }
+    .stage { display: none; }
+    .step { min-height: 0; opacity: 1; padding: 28px 0; }
+    .step img.inline { display: block; width: 100%; margin-top: 18px; }
+    .step img.inline.narrow { width: 70%; margin-left: auto; margin-right: auto; }
+  }
+
+  /* gentle fade-in on scroll (only with JavaScript, so nothing stays hidden without it) */
+  .js .reveal { opacity: 0; transform: translateY(18px); transition: opacity .8s ease, transform .8s ease; }
+  .js .reveal.in { opacity: 1; transform: none; }
+  @media (prefers-reduced-motion: reduce) {
+    .js .reveal, .stage img, .step { transition: none; transform: none; }
+  }
   footer { padding: 32px 0 48px; color: var(--muted); font-size: 13px; border-top: 1px solid var(--line); }
 </style>
 </head>
@@ -115,20 +150,82 @@
     </div>
   </div>
 
-  <section>
+  <section class="reveal">
     <h2>What it does</h2>
     <div class="features">
       <div class="feature"><b>Runs by itself</b><span>Pick hourly, daily or weekly. Backs up when your server is reachable – on battery too, if you like. Interrupted runs simply continue.</span></div>
       <div class="feature"><b>LED status</b><span>The bar fills while a backup runs, drains over three days afterwards and blinks red when something failed.</span></div>
-      <div class="feature"><b>Search and restore</b><span>Find a file in your latest backup and bring it back with one click.</span></div>
+      <div class="feature"><b>Browse and restore</b><span>Browse any backup like a folder, search it and bring files back – never overwriting what is there.</span></div>
       <div class="feature"><b>Safe password handling</b><span>Keychain storage, show and renew behind Touch ID, never replaced by a password that does not open the repository.</span></div>
       <div class="feature"><b>Reminders</b><span>A notification when a backup fails and when there was none for three days.</span></div>
       <div class="feature"><b>Light</b><span>Native AppKit, about 10 MB of memory, 0 % CPU when idle.</span></div>
     </div>
   </section>
 
-  <section>
-    <h2>In the menu bar</h2>
+  <section class="reveal">
+    <h2>A closer look</h2>
+    <div class="tour">
+      <div class="steps">
+        <div class="step" data-shot="menubar">
+          <div class="kicker"><i></i>01 · Menu bar</div>
+          <h3>Status at a glance</h3>
+          <p>A tiny LED bar in the menu bar fills while a backup runs, drains over three days and turns red when something needs you. Click it for the details – including whether it went over your home network or the internet.</p>
+          <img class="inline narrow" src="shots/menubar.png" alt="Snapdot menu bar screenshot" loading="lazy">
+        </div>
+        <div class="step" data-shot="repository">
+          <div class="kicker"><i></i>02 · Server</div>
+          <h3>One server, every network</h3>
+          <p>Give your server several addresses: Snapdot tries them in order and uses the first that answers – fast LAN at home, the internet on the road.</p>
+          <ul><li>A check mark next to every address</li><li>Password in the Keychain, shown and renewed behind Touch ID</li><li>A new password is only saved if it opens the repository</li></ul>
+          <img class="inline" src="shots/repository.png" alt="Snapdot server screenshot" loading="lazy">
+        </div>
+        <div class="step" data-shot="folders">
+          <div class="kicker"><i></i>03 · Folders</div>
+          <h3>Back up what matters, skip the rest</h3>
+          <p>Pick your folders. Files that only live in iCloud are downloaded first, so they are really in the backup.</p>
+          <ul><li>Skips what apps mark as not needed – the same marker Time Machine uses</li><li>Switches for macOS and Windows clutter and developer build output</li><li>One switch per media app: Ableton, Pro Tools, Resolve, Premiere, Final Cut, Lightroom …</li></ul>
+          <img class="inline" src="shots/folders.png" alt="Snapdot folders screenshot" loading="lazy">
+        </div>
+        <div class="step" data-shot="schedule">
+          <div class="kicker"><i></i>04 · Schedule</div>
+          <h3>Set it once, forget it</h3>
+          <p>From every hour to once a week – on battery too, if you like. It only starts when the server is reachable and simply continues after an interruption.</p>
+          <ul><li>Keep a week, a month or years of history</li><li>Older backups are thinned out automatically</li></ul>
+          <img class="inline" src="shots/schedule.png" alt="Snapdot schedule screenshot" loading="lazy">
+        </div>
+        <div class="step" data-shot="restore">
+          <div class="kicker"><i></i>05 · Restore</div>
+          <h3>Get anything back</h3>
+          <p>Browse any backup like a folder, search it, pick files or whole folders and restore them to Downloads or anywhere you like. Existing files are never overwritten.</p>
+          <img class="inline" src="shots/restore.png" alt="Snapdot restore screenshot" loading="lazy">
+        </div>
+        <div class="step" data-shot="log">
+          <div class="kicker"><i></i>06 · Log</div>
+          <h3>See what happened</h3>
+          <p>A readable log instead of terminal output: every run with its new data, duration and route. Filter for warnings and errors in one click.</p>
+          <img class="inline" src="shots/log.png" alt="Snapdot log screenshot" loading="lazy">
+        </div>
+        <div class="step" data-shot="mirror">
+          <div class="kicker"><i></i>07 · Mirrors</div>
+          <h3>A second copy, somewhere else</h3>
+          <p>Add more servers as mirrors. After every backup Snapdot copies the new snapshots there – your files are read only once. If a mirror is down, a red dot in the corner of the LED tells you.</p>
+          <img class="inline" src="shots/mirror.png" alt="Snapdot mirrors screenshot" loading="lazy">
+        </div>
+      </div>
+      <div class="stage" aria-hidden="true">
+        <img class="on narrow" data-shot="menubar" src="shots/menubar.png" alt="">
+        <img class="" data-shot="repository" src="shots/repository.png" alt="">
+        <img class="" data-shot="folders" src="shots/folders.png" alt="">
+        <img class="" data-shot="schedule" src="shots/schedule.png" alt="">
+        <img class="" data-shot="restore" src="shots/restore.png" alt="">
+        <img class="" data-shot="log" src="shots/log.png" alt="">
+        <img class="" data-shot="mirror" src="shots/mirror.png" alt="">
+      </div>
+    </div>
+  </section>
+
+  <section class="reveal">
+    <h2>Every state, at a glance</h2>
     <div class="shots">
       <picture>
         <source srcset="menu-running-dark.png" media="(prefers-color-scheme: dark)">
@@ -145,7 +242,7 @@
     </div>
   </section>
 
-  <section id="install">
+  <section id="install" class="reveal">
     <h2>Install</h2>
     <ol>
       <li>Install with <a href="https://brew.sh">Homebrew</a> (restic comes along) and start it once:
@@ -165,6 +262,21 @@ snapdot</pre></li>
 </div>
 
 <script>
+
+  // fade-in on scroll and the feature tour's crossfade
+  document.documentElement.classList.add("js");
+  const seen = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add("in"); seen.unobserve(e.target); } }), { threshold: .12 });
+  document.querySelectorAll(".reveal").forEach(el => seen.observe(el));
+  const shots = document.querySelectorAll(".stage img");
+  const steps = document.querySelectorAll(".step");
+  const show = name => {
+    steps.forEach(s => s.classList.toggle("active", s.dataset.shot === name));
+    shots.forEach(i => i.classList.toggle("on", i.dataset.shot === name));
+  };
+  // the step crossing the middle of the screen is the active one
+  const middle = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) show(e.target.dataset.shot); }), { rootMargin: "-45% 0px -45% 0px" });
+  steps.forEach(s => middle.observe(s));
+  show("menubar");
   // Copy button for the install command (the "$" prompt is not copied)
   document.getElementById("copy-cmd").addEventListener("click", async (e) => {
     const text = "brew install melihsd/tap/snapdot && snapdot";
